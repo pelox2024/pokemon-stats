@@ -27,7 +27,7 @@ const EXPORT_VERSION = 1;
 // ---------------------------------------------------------------------------
 
 export async function buildExportBundle(): Promise<ExportBundle> {
-  const [decks, deckVersions, matches, archetypes, sessions, cards, settings] =
+  const [decks, deckVersions, matches, archetypes, sessions, cards, customMetrics, settings] =
     await Promise.all([
       db.decks.toArray(),
       db.deckVersions.toArray(),
@@ -35,6 +35,7 @@ export async function buildExportBundle(): Promise<ExportBundle> {
       db.archetypes.toArray(),
       db.sessions.toArray(),
       db.cards.toArray(),
+      db.customMetrics.toArray(),
       getSettings(),
     ]);
   return {
@@ -47,6 +48,7 @@ export async function buildExportBundle(): Promise<ExportBundle> {
     archetypes,
     sessions,
     cards,
+    customMetrics,
     settings,
   };
 }
@@ -83,10 +85,11 @@ export async function importJson(
   const archetypes = parsed.archetypes ?? [];
   const sessions = parsed.sessions ?? [];
   const cards = parsed.cards ?? [];
+  const customMetrics = parsed.customMetrics ?? [];
 
   await db.transaction(
     'rw',
-    [db.decks, db.deckVersions, db.matches, db.archetypes, db.sessions, db.cards],
+    [db.decks, db.deckVersions, db.matches, db.archetypes, db.sessions, db.cards, db.customMetrics],
     async () => {
       if (mode === 'replace') {
         await Promise.all([
@@ -96,6 +99,7 @@ export async function importJson(
           db.archetypes.clear(),
           db.sessions.clear(),
           db.cards.clear(),
+          db.customMetrics.clear(),
         ]);
       }
       await Promise.all([
@@ -105,6 +109,7 @@ export async function importJson(
         db.archetypes.bulkPut(archetypes as OpponentArchetype[]),
         db.sessions.bulkPut(sessions as TestSession[]),
         db.cards.bulkPut(cards),
+        db.customMetrics.bulkPut(customMetrics),
       ]);
     },
   );
@@ -282,7 +287,7 @@ export function buildChatGptSummary(
   threshold = 5,
 ): string {
   if (!matches.length) {
-    return 'No matches recorded yet. Add some matches to generate a summary.';
+    return 'Aucun match enregistré. Ajoutez des matchs pour générer un résumé.';
   }
 
   const dates = matches.map((m) => m.date).sort();
@@ -290,69 +295,69 @@ export function buildChatGptSummary(
   const overall = tally(matches);
 
   const line = (label: string, r: { wins: number; losses: number; ties: number; total: number; winRate: number }) =>
-    `  - ${label}: ${pct(r.winRate)} (${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''}, ${r.total} games)${r.total < threshold ? ' [low sample]' : ''}`;
+    `  - ${label} : ${pct(r.winRate)} (${r.wins}-${r.losses}${r.ties ? `-${r.ties}` : ''}, ${r.total} games)${r.total < threshold ? ' [échantillon faible]' : ''}`;
 
   const out: string[] = [];
-  out.push('# PokéSight Training Summary');
+  out.push('# Résumé d’entraînement PokéSight');
   out.push('');
-  out.push(`Period analysed: ${period}`);
-  out.push(`Total matches: ${overall.total}`);
+  out.push(`Période analysée : ${period}`);
+  out.push(`Nombre total de matchs : ${overall.total}`);
   out.push(
-    `Decks tested: ${decks.filter((d) => !d.archived).map((d) => d.name).join(', ') || '—'}`,
+    `Decks testés : ${decks.filter((d) => !d.archived).map((d) => d.name).join(', ') || '—'}`,
   );
   out.push(
-    `Versions tested: ${versions.filter((v) => !v.archived).map((v) => v.name).join(', ') || '—'}`,
+    `Versions testées : ${versions.filter((v) => !v.archived).map((v) => v.name).join(', ') || '—'}`,
   );
   out.push('');
-  out.push(`Overall win rate: ${pct(overall.winRate)} (${overall.wins}W / ${overall.losses}L / ${overall.ties}T)`);
+  out.push(`Winrate global : ${pct(overall.winRate)} (${overall.wins}V / ${overall.losses}D / ${overall.ties}É)`);
   out.push('');
 
-  out.push('Win rate by deck:');
+  out.push('Winrate par deck :');
   for (const r of winRateByDeck(matches)) out.push(line(lookups.deckName(r.key), r));
   out.push('');
 
-  out.push('Win rate by version:');
+  out.push('Winrate par version :');
   for (const r of winRateByDeckVersion(matches)) out.push(line(lookups.versionName(r.key), r));
   out.push('');
 
-  out.push('Win rate by matchup:');
+  out.push('Winrate par match-up :');
   for (const r of winRateByMatchup(matches)) out.push(line(lookups.archetypeName(r.key), r));
   out.push('');
 
   const first = winRateGoingFirst(matches);
   const second = winRateGoingSecond(matches);
-  out.push('Turn order:');
-  out.push(line('Going first', first));
-  out.push(line('Going second', second));
+  out.push('Ordre de jeu :');
+  out.push(line('En commençant', first));
+  out.push(line('En jouant second', second));
   out.push('');
 
-  out.push('Top loss reasons:');
+  out.push('Principales causes de défaite :');
   for (const r of topLossReasons(matches)) out.push(`  - ${r.key} (${r.count})`);
   out.push('');
 
-  out.push('Top missing resources:');
+  out.push('Ressources les plus souvent manquantes :');
   const missing = topMissingResources(matches);
   if (missing.length) for (const r of missing) out.push(`  - ${r.key} (${r.count})`);
-  else out.push('  - (none recorded)');
+  else out.push('  - (aucune enregistrée)');
   out.push('');
 
-  out.push('Useful tech cards:');
+  out.push('Tech cards utiles :');
   const tech = usefulTechCardStats(matches);
   if (tech.length)
-    for (const t of tech)
+    for (const tc of tech)
       out.push(
-        `  - ${t.name}: noted in ${t.matchesNoted} games, ${isNaN(t.winRateWhenNoted) ? 'n/a' : pct(t.winRateWhenNoted)} win rate when noted`,
+        `  - ${tc.name} : notée dans ${tc.matchesNoted} games, ${isNaN(tc.winRateWhenNoted) ? 'n/a' : pct(tc.winRateWhenNoted)} de winrate quand notée`,
       );
-  else out.push('  - (none recorded)');
+  else out.push('  - (aucune enregistrée)');
   out.push('');
 
   const notable = matches
     .filter((m) => m.notes && m.notes.trim())
     .slice(-8)
     .map((m) => `  - [${m.date.slice(0, 10)} vs ${lookups.archetypeName(m.opponentArchetypeId)}] ${m.notes!.trim()}`);
-  out.push('Important notes (latest):');
+  out.push('Notes importantes (récentes) :');
   if (notable.length) out.push(...notable);
-  else out.push('  - (none recorded)');
+  else out.push('  - (aucune enregistrée)');
 
   return out.join('\n');
 }

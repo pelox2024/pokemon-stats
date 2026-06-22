@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import { PageHeader, EmptyState, Banner, Tag } from '../components/ui';
 import { searchCards, getCachedCardCount } from '../api/cardCache';
+import { t } from '../i18n/fr';
 import type { CardRecord } from '../types';
 
 export function CardSearch() {
@@ -33,15 +34,15 @@ export function CardSearch() {
   return (
     <>
       <PageHeader
-        title="Card Search"
-        subtitle="Look up cards via the optional card API. Results are cached locally."
+        title={t.nav.cards}
+        subtitle="Recherchez des cartes via l’API optionnelle. Les résultats sont mis en cache localement."
       />
 
       {!settings.apiEnabled && (
         <Banner tone="info">
-          The card API is disabled by default — the app works fully without it. Enable a provider in{' '}
-          <Link to="/settings">Settings</Link> to fetch live card data (image, type, set). Until then,
-          search returns locally cached cards only.
+          L’API de cartes est désactivée par défaut — l’app fonctionne parfaitement sans. Activez un
+          fournisseur dans les <Link to="/settings">Réglages</Link> pour récupérer les données (image,
+          type, set). En attendant, la recherche renvoie uniquement les cartes en cache local.
         </Banner>
       )}
 
@@ -50,67 +51,43 @@ export function CardSearch() {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search card name… e.g. Hydrapple, Iono, Boss's Orders"
+          placeholder="Nom de carte… ex. Hydrapple, Iono, Boss’s Orders"
         />
         <button className="btn primary" type="submit" disabled={loading}>
-          {loading ? 'Searching…' : 'Search'}
+          {loading ? 'Recherche…' : 'Rechercher'}
         </button>
       </form>
 
       <div className="faint small" style={{ marginBottom: 12 }}>
-        Provider: <strong>{settings.apiEnabled ? settings.apiProvider : 'disabled'}</strong> · cached
-        cards: {cacheCount}
-        {source && ` · last results from ${source}`}
+        Fournisseur : <strong>{settings.apiEnabled ? settings.apiProvider : 'désactivé'}</strong> ·
+        cartes en cache : {cacheCount}
+        {source && ` · derniers résultats : ${source === 'api' ? 'API' : 'cache'}`}
       </div>
 
       {warning && <Banner tone="warn">{warning}</Banner>}
 
       {results.length === 0 ? (
-        <EmptyState emoji="🔍" title="No results yet">
-          Search for a card name above.
+        <EmptyState emoji="🔍" title="Aucun résultat pour l’instant">
+          Recherchez un nom de carte ci-dessus.
         </EmptyState>
       ) : (
         <div className="grid auto">
           {results.map((c) => (
-            <div key={c.id} className="card pad-sm">
+            <div key={c.id} className="card pad-sm hover">
               <div className="row" style={{ alignItems: 'flex-start', gap: 12 }}>
                 {c.imageUrl ? (
-                  <img
-                    src={c.imageUrl}
-                    alt={c.name}
-                    style={{ width: 80, borderRadius: 6 }}
-                    loading="lazy"
-                  />
+                  <img src={c.imageUrl} alt={c.name} style={{ width: 80, borderRadius: 8 }} loading="lazy" />
                 ) : (
-                  <div
-                    style={{
-                      width: 80,
-                      height: 110,
-                      borderRadius: 6,
-                      background: 'var(--bg-elev-2)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 22,
-                    }}
-                  >
-                    🃏
-                  </div>
+                  <div style={{ width: 80, height: 110, borderRadius: 8, background: 'var(--glass-strong)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 22 }}>🃏</div>
                 )}
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <strong>{c.name}</strong>
                   <div className="tag-list" style={{ margin: '6px 0' }}>
                     {c.category && <Tag>{c.category}</Tag>}
-                    {c.hp && <Tag>HP {c.hp}</Tag>}
-                    {(c.types ?? []).map((t) => (
-                      <Tag key={t} variant="primary">
-                        {t}
-                      </Tag>
-                    ))}
+                    {c.hp && <Tag>PV {c.hp}</Tag>}
+                    {(c.types ?? []).map((ty) => (<Tag key={ty} variant="primary">{ty}</Tag>))}
                   </div>
-                  <div className="faint small">
-                    {c.setName ?? c.setId ?? ''} {c.number ? `· ${c.number}` : ''}
-                  </div>
+                  <div className="faint small">{c.setName ?? c.setId ?? ''} {c.number ? `· ${c.number}` : ''}</div>
                   <div className="faint small">via {c.provider}</div>
                 </div>
               </div>

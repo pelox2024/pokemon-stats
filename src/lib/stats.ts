@@ -1,4 +1,4 @@
-import type { Match } from '../types';
+import type { CustomMetric, Match } from '../types';
 import { WIN_REASON_SET } from './constants';
 
 // ---------------------------------------------------------------------------
@@ -224,6 +224,137 @@ export function usefulTechCardStats(matches: Match[]): TechCardStat[] {
 
 export function sampleSizeWarning(sample: number, threshold = 5): boolean {
   return sample < threshold;
+}
+
+// --- Trend over time ------------------------------------------------------
+
+export interface TrendPoint {
+  label: string;
+  winRate: number; // cumulative win rate up to this point (0..1)
+  games: number;
+}
+
+/**
+ * Cumulative win-rate curve, chronologically ordered. Useful to visualise
+ * whether recent performance is improving. Buckets by day, plots running rate.
+ */
+export function winRateTrend(matches: Match[]): TrendPoint[] {
+  const sorted = [...matches].sort((a, b) => a.date.localeCompare(b.date));
+  const points: TrendPoint[] = [];
+  let wins = 0;
+  let decisive = 0;
+  let total = 0;
+  // Collapse to one point per day to keep the chart readable.
+  const byDay = new Map<string, Match[]>();
+  for (const m of sorted) {
+    const day = m.date.slice(0, 10);
+    if (!byDay.has(day)) byDay.set(day, []);
+    byDay.get(day)!.push(m);
+  }
+  for (const [day, ms] of byDay) {
+    for (const m of ms) {
+      total++;
+      if (m.result === 'Win') {
+        wins++;
+        decisive++;
+      } else if (m.result === 'Loss') {
+        decisive++;
+      }
+    }
+    points.push({
+      label: day.slice(5), // MM-DD
+      winRate: decisive > 0 ? wins / decisive : NaN,
+      games: total,
+    });
+  }
+  return points;
+}
+
+/** Recent vs earlier win-rate comparison (last N decisive games vs rest). */
+export function recentForm(matches: Match[], window = 10): { recent: number; prior: number; recentGames: number } {
+  const sorted = [...matches].sort((a, b) => b.date.localeCompare(a.date));
+  const recent = sorted.slice(0, window);
+  const prior = sorted.slice(window);
+  return {
+    recent: tally(recent).winRate,
+    prior: tally(prior).winRate,
+    recentGames: recent.length,
+  };
+}
+
+// --- Reason categories ----------------------------------------------------
+
+export function winRateByReasonCategory(matches: Match[]): GroupedWinRecord[] {
+  return groupBy(matches, (m) => m.reasonCategory);
+}
+
+/** Distribution of reason categories among losses (build vs pilot vs ...). */
+export function lossReasonCategories(matches: Match[]): CountEntry[] {
+  return frequency(
+    matches.filter((m) => m.result === 'Loss').map((m) => m.reasonCategory),
+  );
+}
+
+// --- Custom metrics -------------------------------------------------------
+
+export interface CustomMetricStat {
+  metricId: string;
+  /** Matches where this metric has a recorded (non-empty) value. */
+  recorded: number;
+  /** For boolean/tristate metrics: share counted as "success". */
+  successRate: number;
+  successWhenSample: number;
+  failWhenSample: number;
+  winRateWhenSuccess: number;
+  winRateWhenFail: number;
+  /** Value frequency, for select/number/text (and as a fallback). */
+  distribution: CountEntry[];
+  applicable: boolean; // false for text (no win-rate correlation)
+}
+
+/** True when a metric value counts as a "success" for correlation purposes. */
+function isMetricSuccess(metric: CustomMetric, value: unknown): boolean | null {
+  if (value === null || value === undefined || value === '') return null;
+  if (metric.type === 'boolean') return value === true;
+  if (metric.type === 'tristate') {
+    if (value === 'yes') return true;
+    if (value === 'no' || value === 'partial') return false;
+    return null; // 'unknown'
+  }
+  if (metric.type === 'number') {
+    // Treat any number > 0 as "achieved"; mainly used for distribution.
+    return Number(value) > 0;
+  }
+  return null; // select/text: no binary success notion
+}
+
+export function customMetricStat(matches: Match[], metric: CustomMetric): CustomMetricStat {
+  const valued = matches
+    .map((m) => ({ m, v: m.metricValues?.[metric.id] }))
+    .filter((x) => x.v !== undefined && x.v !== null && x.v !== '');
+
+  const successMatches: Match[] = [];
+  const failMatches: Match[] = [];
+  for (const { m, v } of valued) {
+    const s = isMetricSuccess(metric, v);
+    if (s === true) successMatches.push(m);
+    else if (s === false) failMatches.push(m);
+  }
+
+  const binaryTotal = successMatches.length + failMatches.length;
+  const distribution = frequency(valued.map((x) => String(x.v)));
+
+  return {
+    metricId: metric.id,
+    recorded: valued.length,
+    successRate: binaryTotal > 0 ? successMatches.length / binaryTotal : NaN,
+    successWhenSample: successMatches.length,
+    failWhenSample: failMatches.length,
+    winRateWhenSuccess: tally(successMatches).winRate,
+    winRateWhenFail: tally(failMatches).winRate,
+    distribution,
+    applicable: metric.type === 'boolean' || metric.type === 'tristate' || metric.type === 'number',
+  };
 }
 
 /** Frequency of any boolean issue flags, for insight generation. */

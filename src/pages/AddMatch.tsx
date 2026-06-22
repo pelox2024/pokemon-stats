@@ -3,6 +3,8 @@ import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
 import { PageHeader, Banner } from '../components/ui';
 import { Segmented } from '../components/inputs';
+import { MetricInput } from '../components/MetricInput';
+import { useToast } from '../components/Toast';
 import {
   GAME_MODES,
   MATCH_FORMATS,
@@ -10,15 +12,30 @@ import {
   PRIMARY_REASONS,
   LOSS_REASONS,
   WIN_REASONS,
-  TRISTATE_OPTIONS,
   MISSING_RESOURCE_SUGGESTIONS,
+  REASON_CATEGORIES,
 } from '../lib/constants';
 import { createMatch, updateMatch, createArchetype, createSession } from '../db/repository';
 import { db } from '../db/db';
-import type { GameMode, MatchFormat, MatchResult, Match, TriState } from '../types';
-import { todayInput, dateInputToIso, isoToDateInput } from '../lib/utils';
+import type {
+  GameMode,
+  MatchFormat,
+  MatchResult,
+  Match,
+  TriState,
+  ReasonCategory,
+  MetricValue,
+  GameDetail,
+} from '../types';
+import { todayInput, dateInputToIso, isoToDateInput, uid } from '../lib/utils';
+import { t, modeLabel } from '../i18n/fr';
 
-const TRI_OPTS = TRISTATE_OPTIONS.map((v) => ({ value: v, label: v }));
+const TRI_OPTS = [
+  { value: 'yes' as TriState, label: 'Oui' },
+  { value: 'partial' as TriState, label: 'Partiel' },
+  { value: 'no' as TriState, label: 'Non' },
+  { value: 'unknown' as TriState, label: '?' },
+];
 
 interface FormState {
   date: string;
@@ -41,6 +58,7 @@ interface FormState {
   midgameSetup: TriState;
   gameplanExecuted: TriState;
   primaryReason: string;
+  reasonCategory: ReasonCategory | '';
   missingResource: string;
   deadCardInHand: string;
   keyCard: string;
@@ -75,6 +93,7 @@ function emptyForm(mode: GameMode, format: MatchFormat): FormState {
     midgameSetup: 'unknown',
     gameplanExecuted: 'unknown',
     primaryReason: '',
+    reasonCategory: '',
     missingResource: '',
     deadCardInHand: '',
     keyCard: '',
@@ -88,57 +107,73 @@ function emptyForm(mode: GameMode, format: MatchFormat): FormState {
   };
 }
 
+function emptyGame(n: 1 | 2 | 3): GameDetail {
+  return { id: uid('g'), gameNumber: n, result: 'Win', wentFirst: null, earlySetup: 'unknown' };
+}
+
 export function AddMatch() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const editId = params.get('edit');
-  const { decks, versionsForDeck, archetypes, sessions, settings } = useApp();
+  const { decks, versionsForDeck, archetypes, sessions, settings, metricsFor } = useApp();
+  const { show: toast, node: toastNode } = useToast();
 
-  const [form, setForm] = useState<FormState>(() =>
-    emptyForm(settings.defaultMode, settings.defaultFormat),
-  );
+  const [form, setForm] = useState<FormState>(() => {
+    const f = emptyForm(settings.defaultMode, settings.defaultFormat);
+    // Prefill the active deck/version for a fast workflow.
+    if (settings.activeDeckId) f.deckId = settings.activeDeckId;
+    if (settings.activeVersionId) f.deckVersionId = settings.activeVersionId;
+    return f;
+  });
+  const [metricValues, setMetricValues] = useState<Record<string, MetricValue>>({});
+  const [games, setGames] = useState<GameDetail[]>([]);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showGames, setShowGames] = useState(false);
   const [error, setError] = useState('');
-  const [savedNote, setSavedNote] = useState('');
   const [quickSession, setQuickSession] = useState('');
 
-  // Load match when editing.
   useEffect(() => {
     if (!editId) return;
-    void db.matches.get(editId).then((m) => {
-      if (!m) return;
+    void db.matches.get(editId).then((mm) => {
+      if (!mm) return;
       setShowAdvanced(true);
+      setMetricValues(mm.metricValues ?? {});
+      if (mm.games?.length) {
+        setGames(mm.games);
+        setShowGames(true);
+      }
       setForm({
-        date: isoToDateInput(m.date),
-        mode: m.mode,
-        format: m.format,
-        deckId: m.deckId,
-        deckVersionId: m.deckVersionId,
-        opponentArchetypeId: m.opponentArchetypeId,
-        opponentName: m.opponentName ?? '',
-        sessionId: m.sessionId ?? '',
-        tournamentName: m.tournamentName ?? '',
-        round: m.round ?? '',
-        result: m.result,
-        bo3Score: m.bo3Score ?? '',
-        wentFirst: m.wentFirst === true ? 'first' : m.wentFirst === false ? 'second' : 'unknown',
-        mulligans: m.mulligans != null ? String(m.mulligans) : '',
-        firstKO: m.firstKO ?? '',
-        firstPrize: m.firstPrize ?? '',
-        earlySetup: m.earlySetup,
-        midgameSetup: m.midgameSetup ?? 'unknown',
-        gameplanExecuted: m.gameplanExecuted ?? 'unknown',
-        primaryReason: m.primaryReason,
-        missingResource: m.missingResource ?? '',
-        deadCardInHand: m.deadCardInHand ?? '',
-        keyCard: m.keyCard ?? '',
-        usefulTechCard: m.usefulTechCard ?? '',
-        prizeTradeIssue: !!m.prizeTradeIssue,
-        sequencingIssue: !!m.sequencingIssue,
-        benchIssue: !!m.benchIssue,
-        misplay: !!m.misplay,
-        slowPlayPressure: !!m.slowPlayPressure,
-        notes: m.notes ?? '',
+        date: isoToDateInput(mm.date),
+        mode: mm.mode,
+        format: mm.format,
+        deckId: mm.deckId,
+        deckVersionId: mm.deckVersionId,
+        opponentArchetypeId: mm.opponentArchetypeId,
+        opponentName: mm.opponentName ?? '',
+        sessionId: mm.sessionId ?? '',
+        tournamentName: mm.tournamentName ?? '',
+        round: mm.round ?? '',
+        result: mm.result,
+        bo3Score: mm.bo3Score ?? '',
+        wentFirst: mm.wentFirst === true ? 'first' : mm.wentFirst === false ? 'second' : 'unknown',
+        mulligans: mm.mulligans != null ? String(mm.mulligans) : '',
+        firstKO: mm.firstKO ?? '',
+        firstPrize: mm.firstPrize ?? '',
+        earlySetup: mm.earlySetup,
+        midgameSetup: mm.midgameSetup ?? 'unknown',
+        gameplanExecuted: mm.gameplanExecuted ?? 'unknown',
+        primaryReason: mm.primaryReason,
+        reasonCategory: mm.reasonCategory ?? '',
+        missingResource: mm.missingResource ?? '',
+        deadCardInHand: mm.deadCardInHand ?? '',
+        keyCard: mm.keyCard ?? '',
+        usefulTechCard: mm.usefulTechCard ?? '',
+        prizeTradeIssue: !!mm.prizeTradeIssue,
+        sequencingIssue: !!mm.sequencingIssue,
+        benchIssue: !!mm.benchIssue,
+        misplay: !!mm.misplay,
+        slowPlayPressure: !!mm.slowPlayPressure,
+        notes: mm.notes ?? '',
       });
     });
   }, [editId]);
@@ -151,17 +186,21 @@ export function AddMatch() {
     [form.deckId, versionsForDeck],
   );
 
-  // Suggest reasons matching the chosen result first.
+  const metrics = useMemo(
+    () => metricsFor(form.deckId || undefined, form.deckVersionId || undefined),
+    [metricsFor, form.deckId, form.deckVersionId],
+  );
+
   const reasonOptions = useMemo(() => {
-    if (form.result === 'Win') return [...WIN_REASONS, ...LOSS_REASONS, 'other'];
-    if (form.result === 'Loss') return [...LOSS_REASONS, ...WIN_REASONS, 'other'];
+    if (form.result === 'Win') return [...WIN_REASONS, ...LOSS_REASONS, 'autre'];
+    if (form.result === 'Loss') return [...LOSS_REASONS, ...WIN_REASONS, 'autre'];
     return PRIMARY_REASONS;
   }, [form.result]);
 
   const noDecks = decks.length === 0;
 
   async function handleQuickArchetype() {
-    const name = window.prompt('New opponent archetype name?');
+    const name = window.prompt('Nom du nouvel archétype adverse ?');
     if (!name?.trim()) return;
     const id = await createArchetype({ name: name.trim(), tags: [], notes: '', archived: false });
     set('opponentArchetypeId', id);
@@ -180,13 +219,26 @@ export function AddMatch() {
     setQuickSession('');
   }
 
+  function addGame() {
+    const n = (games.length + 1) as 1 | 2 | 3;
+    if (n > 3) return;
+    setGames([...games, emptyGame(n)]);
+  }
+  function updateGame(id: string, patch: Partial<GameDetail>) {
+    setGames((gs) => gs.map((g) => (g.id === id ? { ...g, ...patch } : g)));
+  }
+
   async function save(addAnother: boolean) {
     setError('');
-    if (!form.deckId) return setError('Please choose a deck.');
-    if (!form.deckVersionId) return setError('Please choose a deck version.');
-    if (!form.opponentArchetypeId) return setError('Please choose an opponent archetype.');
-    if (!form.result) return setError('Please choose a result.');
-    if (!form.primaryReason) return setError('Please choose a primary reason.');
+    if (!form.deckId) return setError('Choisissez un deck.');
+    if (!form.deckVersionId) return setError('Choisissez une version de deck.');
+    if (!form.opponentArchetypeId) return setError('Choisissez un archétype adverse.');
+    if (!form.result) return setError('Choisissez un résultat.');
+    if (!form.primaryReason) return setError('Choisissez une cause principale.');
+
+    const cleanMetrics = Object.fromEntries(
+      Object.entries(metricValues).filter(([, v]) => v !== null && v !== undefined && v !== ''),
+    );
 
     const payload: Omit<Match, 'id' | 'createdAt' | 'updatedAt'> = {
       date: dateInputToIso(form.date),
@@ -209,6 +261,9 @@ export function AddMatch() {
       midgameSetup: form.midgameSetup,
       gameplanExecuted: form.gameplanExecuted,
       primaryReason: form.primaryReason,
+      reasonCategory: form.reasonCategory || undefined,
+      games: form.format === 'BO3' && games.length ? games : undefined,
+      metricValues: Object.keys(cleanMetrics).length ? cleanMetrics : undefined,
       missingResource: form.missingResource.trim() || undefined,
       deadCardInHand: form.deadCardInHand.trim() || undefined,
       keyCard: form.keyCard.trim() || undefined,
@@ -229,7 +284,6 @@ export function AddMatch() {
 
     await createMatch(payload);
     if (addAnother) {
-      // Keep deck/version/mode/format/session for fast repeated entry.
       setForm((f) => ({
         ...emptyForm(f.mode, f.format),
         deckId: f.deckId,
@@ -237,10 +291,12 @@ export function AddMatch() {
         sessionId: f.sessionId,
         date: f.date,
       }));
-      setSavedNote('Match saved. Ready for the next one.');
+      setMetricValues({});
+      setGames([]);
+      toast('Match enregistré');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      setTimeout(() => setSavedNote(''), 2500);
     } else {
+      toast('Match enregistré');
       navigate('/');
     }
   }
@@ -248,11 +304,11 @@ export function AddMatch() {
   if (noDecks) {
     return (
       <>
-        <PageHeader title="Add Match" />
+        <PageHeader title="Ajouter un match" />
         <Banner tone="info">
-          You need at least one deck and version before logging matches.{' '}
-          <Link to="/decks">Create a deck</Link>, then a version, or{' '}
-          <Link to="/export">load demo data</Link>.
+          Il faut au moins un deck et une version avant d’enregistrer des matchs.{' '}
+          <Link to="/decks">Créer un deck</Link>, puis une version, ou{' '}
+          <Link to="/export">charger les données de démonstration</Link>.
         </Banner>
       </>
     );
@@ -261,143 +317,254 @@ export function AddMatch() {
   return (
     <>
       <PageHeader
-        title={editId ? 'Edit Match' : 'Add Match'}
-        subtitle="Log a match in under a minute. Required fields first; advanced details optional."
+        title={editId ? 'Modifier le match' : 'Ajouter un match'}
+        subtitle="Notez un match en moins d’une minute. L’essentiel d’abord, le détail reste optionnel."
       />
 
-      {savedNote && <Banner tone="good">✓ {savedNote}</Banner>}
       {error && <Banner tone="warn">{error}</Banner>}
 
-      {/* ---- Essentials ---- */}
-      <div className="card">
-        <h3>Essentials</h3>
+      {/* Étape 1 — Contexte */}
+      <div className="card step">
+        <div className="step-head">
+          <span className="step-num">1</span>
+          <h3>Contexte</h3>
+        </div>
         <div className="form-grid">
-          <div className="field">
-            <label>Date</label>
-            <input type="date" value={form.date} onChange={(e) => set('date', e.target.value)} />
-          </div>
-          <div className="field">
-            <label>Mode</label>
-            <select value={form.mode} onChange={(e) => set('mode', e.target.value as GameMode)}>
-              {GAME_MODES.map((mo) => (
-                <option key={mo}>{mo}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="field full">
-            <span className="field-label">Format</span>
-            <Segmented options={MATCH_FORMATS} value={form.format} onChange={(v) => set('format', v)} />
-          </div>
-
           <div className="field">
             <label>Deck</label>
             <select
               value={form.deckId}
-              onChange={(e) =>
-                setForm((f) => ({ ...f, deckId: e.target.value, deckVersionId: '' }))
-              }
+              onChange={(e) => setForm((f) => ({ ...f, deckId: e.target.value, deckVersionId: '' }))}
             >
-              <option value="">— select deck —</option>
+              <option value="">— choisir un deck —</option>
               {decks.filter((d) => !d.archived).map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
+                <option key={d.id} value={d.id}>{d.name}</option>
               ))}
             </select>
           </div>
           <div className="field">
-            <label>Version {versions.length === 0 && form.deckId && '(create one in Deck Versions)'}</label>
+            <label>Version</label>
             <select
               value={form.deckVersionId}
               onChange={(e) => set('deckVersionId', e.target.value)}
               disabled={!form.deckId}
             >
-              <option value="">— select version —</option>
+              <option value="">— choisir une version —</option>
               {versions.filter((v) => !v.archived).map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
+                <option key={v.id} value={v.id}>{v.name}</option>
               ))}
             </select>
           </div>
-
           <div className="field">
             <label>
-              Opponent archetype{' '}
+              Archétype adverse{' '}
               <button type="button" className="btn ghost sm" onClick={handleQuickArchetype} style={{ padding: '0 6px' }}>
-                + new
+                + nouveau
               </button>
             </label>
-            <select
-              value={form.opponentArchetypeId}
-              onChange={(e) => set('opponentArchetypeId', e.target.value)}
-            >
-              <option value="">— select opponent —</option>
+            <select value={form.opponentArchetypeId} onChange={(e) => set('opponentArchetypeId', e.target.value)}>
+              <option value="">— adversaire —</option>
               {archetypes.filter((a) => !a.archived).map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
+                <option key={a.id} value={a.id}>{a.name}</option>
               ))}
             </select>
           </div>
-
           <div className="field">
-            <span className="field-label">Result</span>
-            <Segmented
-              options={['Win', 'Loss', 'Tie'] as const}
-              value={form.result || null}
-              onChange={(v) => set('result', v)}
-            />
+            <label>Mode</label>
+            <select value={form.mode} onChange={(e) => set('mode', e.target.value as GameMode)}>
+              {GAME_MODES.map((mo) => (
+                <option key={mo} value={mo}>{modeLabel(mo)}</option>
+              ))}
+            </select>
           </div>
-
+          <div className="field full">
+            <span className="field-label">Format</span>
+            <Segmented options={MATCH_FORMATS} value={form.format} onChange={(v) => set('format', v)} />
+          </div>
           <div className="field">
-            <span className="field-label">Did I go first?</span>
+            <label>Date</label>
+            <input type="date" value={form.date} onChange={(e) => set('date', e.target.value)} />
+          </div>
+        </div>
+      </div>
+
+      {/* Étape 2 — Résultat */}
+      <div className="card step">
+        <div className="step-head">
+          <span className="step-num">2</span>
+          <h3>Résultat</h3>
+        </div>
+        <div className="big-choice">
+          {(['Win', 'Loss', 'Tie'] as MatchResult[]).map((r) => (
+            <button
+              key={r}
+              type="button"
+              className={`${r.toLowerCase()} ${form.result === r ? 'active' : ''}`}
+              onClick={() => set('result', r)}
+            >
+              <span className="ico">{r === 'Win' ? '🏆' : r === 'Loss' ? '✕' : '＝'}</span>
+              {t.result[r]}
+            </button>
+          ))}
+        </div>
+        <div className="form-grid" style={{ marginTop: 18 }}>
+          <div className="field">
+            <span className="field-label">J’ai commencé ?</span>
             <Segmented
               options={[
-                { value: 'first', label: 'First' },
-                { value: 'second', label: 'Second' },
-                { value: 'unknown', label: 'Unknown' },
+                { value: 'first', label: 'Oui' },
+                { value: 'second', label: 'Non (second)' },
+                { value: 'unknown', label: 'Inconnu' },
               ]}
               value={form.wentFirst}
               onChange={(v) => set('wentFirst', v)}
             />
           </div>
+          {form.format === 'BO3' && (
+            <div className="field">
+              <label>Score BO3</label>
+              <select value={form.bo3Score} onChange={(e) => set('bo3Score', e.target.value)}>
+                <option value="">—</option>
+                {BO3_SCORES.map((s) => (<option key={s}>{s}</option>))}
+              </select>
+            </div>
+          )}
+        </div>
 
+        {form.format === 'BO3' && (
+          <>
+            <div className="row" style={{ justifyContent: 'space-between', marginTop: 6 }}>
+              <span className="faint small">Détail game par game (optionnel)</span>
+              <button className="btn ghost sm" onClick={() => setShowGames((s) => !s)}>
+                {showGames ? 'Masquer' : 'Afficher'}
+              </button>
+            </div>
+            {showGames && (
+              <div style={{ marginTop: 10 }}>
+                {games.map((g) => (
+                  <div key={g.id} className="card pad-sm" style={{ marginBottom: 10 }}>
+                    <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+                      <strong>Game {g.gameNumber}</strong>
+                    </div>
+                    <div className="form-grid">
+                      <div className="field">
+                        <span className="field-label">Résultat</span>
+                        <Segmented
+                          options={[{ value: 'Win', label: 'V' }, { value: 'Loss', label: 'D' }, { value: 'Tie', label: 'É' }]}
+                          value={g.result}
+                          onChange={(v) => updateGame(g.id, { result: v as MatchResult })}
+                        />
+                      </div>
+                      <div className="field">
+                        <span className="field-label">J’ai commencé ?</span>
+                        <Segmented
+                          options={[{ value: 'first', label: 'Oui' }, { value: 'second', label: 'Non' }, { value: 'unknown', label: '?' }]}
+                          value={g.wentFirst === true ? 'first' : g.wentFirst === false ? 'second' : 'unknown'}
+                          onChange={(v) => updateGame(g.id, { wentFirst: v === 'first' ? true : v === 'second' ? false : null })}
+                        />
+                      </div>
+                      <div className="field">
+                        <span className="field-label">Setup early</span>
+                        <Segmented options={TRI_OPTS} value={g.earlySetup ?? 'unknown'} onChange={(v) => updateGame(g.id, { earlySetup: v })} />
+                      </div>
+                      <div className="field">
+                        <label>Note</label>
+                        <input value={g.notes ?? ''} onChange={(e) => updateGame(g.id, { notes: e.target.value })} />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {games.length < 3 && (
+                  <button className="btn sm" onClick={addGame}>＋ Ajouter game {games.length + 1}</button>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Étape 3 — Lecture rapide */}
+      <div className="card step">
+        <div className="step-head">
+          <span className="step-num">3</span>
+          <h3>Lecture rapide</h3>
+        </div>
+        <div className="form-grid">
           <div className="field">
-            <span className="field-label">Early setup</span>
+            <span className="field-label">Setup early réussi ?</span>
             <Segmented options={TRI_OPTS} value={form.earlySetup} onChange={(v) => set('earlySetup', v)} />
           </div>
-
+          <div className="field">
+            <span className="field-label">Plan de jeu exécuté ?</span>
+            <Segmented options={TRI_OPTS} value={form.gameplanExecuted} onChange={(v) => set('gameplanExecuted', v)} />
+          </div>
           <div className="field full">
-            <label>Primary reason for the result</label>
+            <label>Cause principale du résultat</label>
             <select value={form.primaryReason} onChange={(e) => set('primaryReason', e.target.value)}>
-              <option value="">— select reason —</option>
-              {reasonOptions.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
+              <option value="">— choisir une cause —</option>
+              {reasonOptions.map((r) => (<option key={r} value={r}>{r}</option>))}
             </select>
           </div>
-
           <div className="field full">
-            <label>Quick notes</label>
+            <span className="field-label">Catégorie de la cause (build vs pilotage vs variance…)</span>
+            <Segmented
+              options={REASON_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
+              value={form.reasonCategory || null}
+              onChange={(v) => set('reasonCategory', v)}
+            />
+          </div>
+          <div className="field">
+            <label>Ressource manquante</label>
+            <input list="missing-res" value={form.missingResource} onChange={(e) => set('missingResource', e.target.value)} />
+            <datalist id="missing-res">
+              {MISSING_RESOURCE_SUGGESTIONS.map((s) => (<option key={s} value={s} />))}
+            </datalist>
+          </div>
+          <div className="field">
+            <label>Carte clé de la game</label>
+            <input value={form.keyCard} onChange={(e) => set('keyCard', e.target.value)} />
+          </div>
+          <div className="field full">
+            <label>Note rapide</label>
             <textarea
               value={form.notes}
               onChange={(e) => set('notes', e.target.value)}
-              placeholder="What happened? Anything to remember for next time…"
-              style={{ minHeight: 60 }}
+              placeholder="Que s’est-il passé ? À retenir pour la prochaine fois…"
+              style={{ minHeight: 64 }}
             />
           </div>
         </div>
+
+        {/* Custom metrics for this deck/version */}
+        {metrics.length > 0 && (
+          <>
+            <div className="divider" />
+            <div className="field-label" style={{ marginBottom: 10 }}>
+              📏 Métriques de cette version
+            </div>
+            <div className="form-grid">
+              {metrics.map((mt) => (
+                <div className="field" key={mt.id}>
+                  <label title={mt.description}>{mt.name}</label>
+                  <MetricInput
+                    metric={mt}
+                    value={metricValues[mt.id]}
+                    onChange={(v) => setMetricValues((prev) => ({ ...prev, [mt.id]: v }))}
+                  />
+                </div>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
-      {/* ---- Advanced ---- */}
+      {/* Étape 4 — Avancé */}
       <div className="section-title">
-        <h3 style={{ margin: 0 }}>Advanced details (optional)</h3>
+        <h3 style={{ margin: 0 }}>
+          <span className="step-num" style={{ marginRight: 8 }}>4</span> Détails avancés ({t.common.optional})
+        </h3>
         <button className="btn ghost sm" onClick={() => setShowAdvanced((s) => !s)}>
-          {showAdvanced ? 'Hide' : 'Show'}
+          {showAdvanced ? 'Masquer' : 'Afficher'}
         </button>
       </div>
 
@@ -405,151 +572,89 @@ export function AddMatch() {
         <div className="card">
           <div className="form-grid">
             <div className="field">
-              <label>Opponent name / handle</label>
+              <label>Pseudo / nom adverse</label>
               <input value={form.opponentName} onChange={(e) => set('opponentName', e.target.value)} />
             </div>
             <div className="field">
-              <label>Session</label>
+              <label>Session de test</label>
               <select value={form.sessionId} onChange={(e) => set('sessionId', e.target.value)}>
-                <option value="">— none —</option>
-                {sessions.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
+                <option value="">— aucune —</option>
+                {sessions.map((s) => (<option key={s.id} value={s.id}>{s.name}</option>))}
               </select>
               <div className="row" style={{ marginTop: 6 }}>
-                <input
-                  placeholder="…or create a new session"
-                  value={quickSession}
-                  onChange={(e) => setQuickSession(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleQuickSession()}
-                />
-                <button type="button" className="btn sm" onClick={handleQuickSession} disabled={!quickSession.trim()}>
-                  Add
-                </button>
+                <input placeholder="…ou créer une session" value={quickSession} onChange={(e) => setQuickSession(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleQuickSession()} />
+                <button type="button" className="btn sm" onClick={handleQuickSession} disabled={!quickSession.trim()}>Ajouter</button>
               </div>
             </div>
-
             <div className="field">
-              <label>Tournament / event</label>
+              <label>Tournoi / événement</label>
               <input value={form.tournamentName} onChange={(e) => set('tournamentName', e.target.value)} />
             </div>
             <div className="field">
               <label>Round</label>
               <input value={form.round} onChange={(e) => set('round', e.target.value)} />
             </div>
-
-            {form.format === 'BO3' && (
-              <div className="field">
-                <label>BO3 score</label>
-                <select value={form.bo3Score} onChange={(e) => set('bo3Score', e.target.value)}>
-                  <option value="">—</option>
-                  {BO3_SCORES.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-
             <div className="field">
               <label>Mulligans</label>
-              <input
-                type="number"
-                min={0}
-                value={form.mulligans}
-                onChange={(e) => set('mulligans', e.target.value)}
-              />
+              <input type="number" min={0} value={form.mulligans} onChange={(e) => set('mulligans', e.target.value)} />
             </div>
-
             <div className="field">
-              <span className="field-label">First KO</span>
+              <span className="field-label">Premier KO</span>
               <Segmented
-                options={[
-                  { value: 'me', label: 'Me' },
-                  { value: 'opponent', label: 'Opp' },
-                  { value: 'none', label: 'None' },
-                  { value: 'unknown', label: '?' },
-                ]}
+                options={[{ value: 'me', label: 'Moi' }, { value: 'opponent', label: 'Adv' }, { value: 'none', label: 'Aucun' }, { value: 'unknown', label: '?' }]}
                 value={form.firstKO || null}
                 onChange={(v) => set('firstKO', v)}
               />
             </div>
             <div className="field">
-              <span className="field-label">First prize taken</span>
+              <span className="field-label">Premier prize pris</span>
               <Segmented
-                options={[
-                  { value: 'me', label: 'Me' },
-                  { value: 'opponent', label: 'Opp' },
-                  { value: 'unknown', label: '?' },
-                ]}
+                options={[{ value: 'me', label: 'Moi' }, { value: 'opponent', label: 'Adv' }, { value: 'unknown', label: '?' }]}
                 value={form.firstPrize || null}
                 onChange={(v) => set('firstPrize', v)}
               />
             </div>
-
             <div className="field">
-              <span className="field-label">Mid-game setup</span>
+              <span className="field-label">Setup mid-game</span>
               <Segmented options={TRI_OPTS} value={form.midgameSetup} onChange={(v) => set('midgameSetup', v)} />
             </div>
             <div className="field">
-              <span className="field-label">Game plan executed</span>
-              <Segmented options={TRI_OPTS} value={form.gameplanExecuted} onChange={(v) => set('gameplanExecuted', v)} />
-            </div>
-
-            <div className="field">
-              <label>Missing resource</label>
-              <input
-                list="missing-resources"
-                value={form.missingResource}
-                onChange={(e) => set('missingResource', e.target.value)}
-              />
-              <datalist id="missing-resources">
-                {MISSING_RESOURCE_SUGGESTIONS.map((s) => (
-                  <option key={s} value={s} />
-                ))}
-              </datalist>
-            </div>
-            <div className="field">
-              <label>Dead card in hand</label>
+              <label>Carte morte en main</label>
               <input value={form.deadCardInHand} onChange={(e) => set('deadCardInHand', e.target.value)} />
             </div>
             <div className="field">
-              <label>Key card of the game</label>
-              <input value={form.keyCard} onChange={(e) => set('keyCard', e.target.value)} />
-            </div>
-            <div className="field">
-              <label>Useful tech card</label>
+              <label>Tech card utile</label>
               <input value={form.usefulTechCard} onChange={(e) => set('usefulTechCard', e.target.value)} />
             </div>
-
             <div className="field full">
-              <span className="field-label">Issue flags</span>
+              <span className="field-label">Problèmes repérés</span>
               <div className="grid cols-3">
-                <Check label="Bad prize trade" v={form.prizeTradeIssue} on={(b) => set('prizeTradeIssue', b)} />
-                <Check label="Bad sequencing" v={form.sequencingIssue} on={(b) => set('sequencingIssue', b)} />
-                <Check label="Bad bench" v={form.benchIssue} on={(b) => set('benchIssue', b)} />
-                <Check label="Misplay" v={form.misplay} on={(b) => set('misplay', b)} />
-                <Check label="Slow play / time pressure" v={form.slowPlayPressure} on={(b) => set('slowPlayPressure', b)} />
+                <Check label="Mauvais prize trade" v={form.prizeTradeIssue} on={(b) => set('prizeTradeIssue', b)} />
+                <Check label="Mauvais sequencing" v={form.sequencingIssue} on={(b) => set('sequencingIssue', b)} />
+                <Check label="Mauvais bench" v={form.benchIssue} on={(b) => set('benchIssue', b)} />
+                <Check label="Erreur de pilotage" v={form.misplay} on={(b) => set('misplay', b)} />
+                <Check label="Slow play / pression" v={form.slowPlayPressure} on={(b) => set('slowPlayPressure', b)} />
               </div>
             </div>
           </div>
         </div>
       )}
 
-      <div className="btn-row" style={{ marginTop: 20, position: 'sticky', bottom: 0 }}>
-        <button className="btn primary" onClick={() => save(false)}>
-          {editId ? 'Save changes' : 'Save match'}
+      <div className="btn-row" style={{ marginTop: 22 }}>
+        <button className="btn primary lg" onClick={() => save(false)}>
+          {editId ? t.common.save : 'Enregistrer le match'}
         </button>
         {!editId && (
-          <button className="btn" onClick={() => save(true)}>
-            Save &amp; add another
+          <button className="btn lg" onClick={() => save(true)}>
+            {t.common.saveAndAdd}
           </button>
         )}
-        <button className="btn ghost" onClick={() => navigate(-1)}>
-          Cancel
+        <button className="btn ghost lg" onClick={() => navigate(-1)}>
+          {t.common.cancel}
         </button>
       </div>
+
+      {toastNode}
     </>
   );
 }

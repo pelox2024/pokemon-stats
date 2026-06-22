@@ -16,12 +16,21 @@ type FilterKey =
   | 'turn'
   | 'session'
   | 'result'
+  | 'tag'
   | 'date';
 
 export function FilterBar({ hide = [] }: { hide?: FilterKey[] }) {
   const { filters, setFilters, resetFilters, decks, versions, archetypes, sessions } = useApp();
 
   const show = (k: FilterKey) => !hide.includes(k);
+
+  // Tags available across decks (style tags) and versions (tech tags).
+  const allTags = Array.from(
+    new Set([
+      ...decks.flatMap((d) => d.styleTags),
+      ...versions.flatMap((v) => v.techTags),
+    ]),
+  ).sort();
 
   const versionOptions = filters.deckId
     ? versions.filter((v) => v.deckId === filters.deckId)
@@ -165,6 +174,23 @@ export function FilterBar({ hide = [] }: { hide?: FilterKey[] }) {
             {sessions.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {show('tag') && allTags.length > 0 && (
+        <div className="field small">
+          <label>Tag</label>
+          <select
+            value={filters.tag ?? ''}
+            onChange={(e) => setFilters({ ...filters, tag: e.target.value || undefined })}
+          >
+            <option value="">Any tag</option>
+            {allTags.map((t) => (
+              <option key={t} value={t}>
+                {t}
               </option>
             ))}
           </select>

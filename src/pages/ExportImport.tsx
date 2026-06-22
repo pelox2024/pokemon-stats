@@ -13,10 +13,10 @@ import {
 } from '../lib/exportImport';
 import { loadDemoData } from '../lib/demoData';
 import { downloadFile } from '../lib/utils';
+import { t } from '../i18n/fr';
 
 export function ExportImport() {
-  const { matches, decks, versions, deckName, versionName, archetypeName, sessionName, threshold } =
-    useApp();
+  const { matches, decks, versions, deckName, versionName, archetypeName, sessionName, threshold } = useApp();
   const [msg, setMsg] = useState<{ tone: 'good' | 'warn' | 'info'; text: string } | null>(null);
   const [summary, setSummary] = useState('');
   const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace');
@@ -25,21 +25,16 @@ export function ExportImport() {
   const stamp = () => new Date().toISOString().slice(0, 10);
 
   async function handleExportJson() {
-    const json = await exportJson();
-    downloadFile(`pokesight-backup-${stamp()}.json`, json, 'application/json');
-    setMsg({ tone: 'good', text: 'Full JSON backup exported.' });
+    downloadFile(`pokesight-backup-${stamp()}.json`, await exportJson(), 'application/json');
+    setMsg({ tone: 'good', text: 'Sauvegarde JSON complète exportée.' });
   }
 
   async function handleImport(file: File) {
     try {
-      const text = await file.text();
-      const res: ImportResult = await importJson(text, importMode);
-      setMsg({
-        tone: 'good',
-        text: `Imported ${res.matches} matches, ${res.decks} decks, ${res.deckVersions} versions, ${res.archetypes} archetypes, ${res.sessions} sessions.`,
-      });
+      const res: ImportResult = await importJson(await file.text(), importMode);
+      setMsg({ tone: 'good', text: `Importé : ${res.matches} matchs, ${res.decks} decks, ${res.deckVersions} versions, ${res.archetypes} archétypes, ${res.sessions} sessions.` });
     } catch (err) {
-      setMsg({ tone: 'warn', text: err instanceof Error ? err.message : 'Import failed.' });
+      setMsg({ tone: 'warn', text: err instanceof Error ? err.message : 'Échec de l’import.' });
     } finally {
       if (fileRef.current) fileRef.current.value = '';
     }
@@ -47,130 +42,86 @@ export function ExportImport() {
 
   function exportCsv(kind: 'matches' | 'decks' | 'versions' | 'matchups') {
     let csv = '';
-    if (kind === 'matches') {
-      csv = matchesToCsv(matches, { deckName, versionName, archetypeName, sessionName });
-    } else if (kind === 'decks') {
-      csv = decksToCsv(decks);
-    } else if (kind === 'versions') {
-      csv = versionsToCsv(versions, deckName);
-    } else {
-      csv = matchupsToCsv(matches, archetypeName);
-    }
+    if (kind === 'matches') csv = matchesToCsv(matches, { deckName, versionName, archetypeName, sessionName });
+    else if (kind === 'decks') csv = decksToCsv(decks);
+    else if (kind === 'versions') csv = versionsToCsv(versions, deckName);
+    else csv = matchupsToCsv(matches, archetypeName);
     downloadFile(`pokesight-${kind}-${stamp()}.csv`, csv, 'text/csv');
-    setMsg({ tone: 'good', text: `${kind} CSV exported (Google Sheets compatible).` });
+    setMsg({ tone: 'good', text: `CSV « ${kind} » exporté (compatible Google Sheets).` });
   }
 
   function makeSummary() {
-    const text = buildChatGptSummary(
-      matches,
-      decks,
-      versions,
-      { deckName, versionName, archetypeName },
-      threshold,
-    );
-    setSummary(text);
+    setSummary(buildChatGptSummary(matches, decks, versions, { deckName, versionName, archetypeName }, threshold));
   }
 
   async function copySummary() {
-    if (!summary) makeSummary();
     const text = summary || buildChatGptSummary(matches, decks, versions, { deckName, versionName, archetypeName }, threshold);
+    if (!summary) setSummary(text);
     try {
       await navigator.clipboard.writeText(text);
-      setMsg({ tone: 'good', text: 'Summary copied to clipboard — paste it into ChatGPT.' });
+      setMsg({ tone: 'good', text: 'Résumé copié — collez-le dans ChatGPT.' });
     } catch {
-      setMsg({ tone: 'info', text: 'Could not access clipboard; copy the text below manually.' });
-      setSummary(text);
+      setMsg({ tone: 'info', text: 'Presse-papiers inaccessible ; copiez le texte ci-dessous manuellement.' });
     }
   }
 
   async function handleDemo() {
-    if (matches.length > 0 && !window.confirm('Add demo data on top of your existing data?')) return;
+    if (matches.length > 0 && !window.confirm('Ajouter les données de démonstration par-dessus vos données existantes ?')) return;
     const res = await loadDemoData();
-    setMsg({ tone: 'good', text: `Loaded ${res.matches} demo matches across ${res.decks} decks.` });
+    setMsg({ tone: 'good', text: `${res.matches} matchs de démo chargés sur ${res.decks} decks.` });
   }
 
   return (
     <>
-      <PageHeader title="Export / Import" subtitle="Backup, restore, export to spreadsheets, and summarise for ChatGPT." />
+      <PageHeader title={t.nav.exportImport} subtitle="Sauvegarde, restauration, export tableur et résumé pour ChatGPT." />
 
       {msg && <Banner tone={msg.tone}>{msg.text}</Banner>}
 
       <div className="grid cols-2">
         <div className="card">
-          <h3>Full backup (JSON)</h3>
-          <p className="muted small">Everything: decks, versions, matches, archetypes, sessions, cached cards, settings.</p>
+          <h3>Sauvegarde complète (JSON)</h3>
+          <p className="muted small">Tout : decks, versions, matchs, archétypes, sessions, métriques, cartes en cache, réglages.</p>
           <div className="btn-row">
-            <button className="btn primary" onClick={handleExportJson}>
-              ⬇ Export JSON
-            </button>
+            <button className="btn primary" onClick={handleExportJson}>⬇ Exporter le JSON</button>
           </div>
           <div className="divider" />
-          <h4 className="muted small">Restore from JSON</h4>
+          <h4 className="muted small">Restaurer depuis un JSON</h4>
           <div className="field">
             <div className="segmented">
-              <button className={importMode === 'replace' ? 'active' : ''} onClick={() => setImportMode('replace')}>
-                Replace all
-              </button>
-              <button className={importMode === 'merge' ? 'active' : ''} onClick={() => setImportMode('merge')}>
-                Merge
-              </button>
+              <button className={importMode === 'replace' ? 'active' : ''} onClick={() => setImportMode('replace')}>Tout remplacer</button>
+              <button className={importMode === 'merge' ? 'active' : ''} onClick={() => setImportMode('merge')}>Fusionner</button>
             </div>
           </div>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json"
-            onChange={(e) => e.target.files?.[0] && handleImport(e.target.files[0])}
-          />
+          <input ref={fileRef} type="file" accept="application/json" onChange={(e) => e.target.files?.[0] && handleImport(e.target.files[0])} />
         </div>
 
         <div className="card">
-          <h3>CSV exports (Google Sheets)</h3>
-          <p className="muted small">Clean, comma-separated, ready to import into a spreadsheet.</p>
+          <h3>Exports CSV (Google Sheets)</h3>
+          <p className="muted small">Propres, séparés par des virgules, prêts pour un tableur.</p>
           <div className="btn-row">
-            <button className="btn" onClick={() => exportCsv('matches')}>
-              Matches CSV
-            </button>
-            <button className="btn" onClick={() => exportCsv('decks')}>
-              Decks CSV
-            </button>
-            <button className="btn" onClick={() => exportCsv('versions')}>
-              Versions CSV
-            </button>
-            <button className="btn" onClick={() => exportCsv('matchups')}>
-              Matchups CSV
-            </button>
+            <button className="btn" onClick={() => exportCsv('matches')}>Matchs CSV</button>
+            <button className="btn" onClick={() => exportCsv('decks')}>Decks CSV</button>
+            <button className="btn" onClick={() => exportCsv('versions')}>Versions CSV</button>
+            <button className="btn" onClick={() => exportCsv('matchups')}>Match-ups CSV</button>
           </div>
           <div className="divider" />
-          <h3>Demo data</h3>
-          <p className="muted small">
-            Loads several decks (Hydrapple, Dragapult, Mega Lucario, Gardevoir) with sample matches.
-          </p>
-          <button className="btn" onClick={handleDemo}>
-            ✨ Load demo data
-          </button>
+          <h3>Données de démonstration</h3>
+          <p className="muted small">Charge plusieurs decks (Hydrapple, Dragapult, Mega Lucario, Gardevoir) avec des matchs d’exemple.</p>
+          <button className="btn" onClick={handleDemo}>✨ Charger la démo</button>
         </div>
       </div>
 
       <div className="card" style={{ marginTop: 16 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h3 style={{ margin: 0 }}>ChatGPT summary</h3>
+          <h3 style={{ margin: 0 }}>Résumé pour ChatGPT</h3>
           <div className="btn-row">
-            <button className="btn sm" onClick={makeSummary}>
-              Generate
-            </button>
-            <button className="btn primary sm" onClick={copySummary}>
-              📋 Copy for ChatGPT
-            </button>
+            <button className="btn sm" onClick={makeSummary}>Générer</button>
+            <button className="btn primary sm" onClick={copySummary}>📋 Copier pour ChatGPT</button>
           </div>
         </div>
-        <p className="muted small">A compact text summary you can paste straight into ChatGPT for deeper analysis.</p>
+        <p className="muted small">Un résumé texte compact à coller directement dans ChatGPT pour une analyse approfondie.</p>
         {summary && (
-          <textarea
-            readOnly
-            value={summary}
-            style={{ minHeight: 320, fontFamily: 'ui-monospace, monospace', fontSize: '0.78rem' }}
-          />
+          <textarea readOnly value={summary} className="decklist-mono" style={{ minHeight: 320 }} />
         )}
       </div>
     </>

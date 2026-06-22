@@ -5,6 +5,7 @@ import { FilterBar } from '../components/FilterBar';
 import { PageHeader, EmptyState, ResultPill } from '../components/ui';
 import { deleteMatch } from '../db/repository';
 import { formatDate } from '../lib/utils';
+import { t, modeLabel } from '../i18n/fr';
 
 export function History() {
   const navigate = useNavigate();
@@ -16,7 +17,7 @@ export function History() {
   );
 
   async function remove(id: string) {
-    if (window.confirm('Delete this match? This cannot be undone.')) {
+    if (window.confirm('Supprimer ce match ? Action irréversible.')) {
       await deleteMatch(id);
     }
   }
@@ -24,35 +25,31 @@ export function History() {
   return (
     <>
       <PageHeader
-        title="History"
-        subtitle={`${matches.length} matches recorded`}
-        actions={
-          <Link to="/add" className="btn primary">
-            + Add Match
-          </Link>
-        }
+        title={t.nav.history}
+        subtitle={`${matches.length} matchs enregistrés`}
+        actions={<Link to="/add" className="btn primary">＋ {t.nav.add}</Link>}
       />
       <FilterBar />
 
       {matches.length === 0 ? (
-        <EmptyState emoji="🕑" title="No matches yet">
-          Logged matches will appear here.
+        <EmptyState emoji="🕑" title="Aucun match">
+          Les matchs enregistrés apparaîtront ici.
         </EmptyState>
       ) : sorted.length === 0 ? (
-        <EmptyState emoji="🔍" title="No matches match these filters" />
+        <EmptyState emoji="🔍" title="Aucun match ne correspond à ces filtres" />
       ) : (
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Result</th>
+                <th>Résultat</th>
                 <th>Deck / Version</th>
-                <th>Opponent</th>
+                <th>Adversaire</th>
                 <th>Mode</th>
                 <th>Fmt</th>
-                <th>Turn</th>
-                <th>Reason</th>
+                <th>Tour</th>
+                <th>Cause</th>
                 <th></th>
               </tr>
             </thead>
@@ -62,9 +59,7 @@ export function History() {
                   <td className="small">{formatDate(m.date)}</td>
                   <td>
                     <ResultPill result={m.result} />
-                    {m.bo3Score && m.bo3Score !== 'N/A' && (
-                      <span className="faint small"> {m.bo3Score}</span>
-                    )}
+                    {m.bo3Score && m.bo3Score !== 'N/A' && <span className="faint small"> {m.bo3Score}</span>}
                   </td>
                   <td>
                     <div>{deckName(m.deckId)}</div>
@@ -74,24 +69,14 @@ export function History() {
                     {archetypeName(m.opponentArchetypeId)}
                     {m.opponentName && <div className="faint small">{m.opponentName}</div>}
                   </td>
-                  <td className="small">{m.mode}</td>
+                  <td className="small">{modeLabel(m.mode)}</td>
                   <td className="small">{m.format}</td>
-                  <td className="small">
-                    {m.wentFirst === true ? '1st' : m.wentFirst === false ? '2nd' : '—'}
-                  </td>
+                  <td className="small">{m.wentFirst === true ? '1er' : m.wentFirst === false ? '2nd' : '—'}</td>
                   <td className="small muted">{m.primaryReason}</td>
                   <td className="num">
                     <div className="row" style={{ justifyContent: 'flex-end' }}>
-                      <button
-                        className="btn ghost sm"
-                        onClick={() => navigate(`/add?edit=${m.id}`)}
-                        title="Edit"
-                      >
-                        ✎
-                      </button>
-                      <button className="btn ghost sm" onClick={() => remove(m.id)} title="Delete">
-                        🗑
-                      </button>
+                      <button className="btn ghost sm" onClick={() => navigate(`/add?edit=${m.id}`)} title={t.common.edit}>✎</button>
+                      <button className="btn ghost sm" onClick={() => remove(m.id)} title={t.common.delete}>🗑</button>
                     </div>
                   </td>
                 </tr>

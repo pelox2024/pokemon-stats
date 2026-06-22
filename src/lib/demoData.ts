@@ -1,11 +1,13 @@
 import { db } from '../db/db';
 import type {
+  CustomMetric,
   Deck,
   DeckVersion,
   Match,
   OpponentArchetype,
   TestSession,
   MatchResult,
+  ReasonCategory,
   TriState,
 } from '../types';
 import { parseDecklist } from './decklistParser';
@@ -141,6 +143,17 @@ interface DemoBundle {
   archetypes: OpponentArchetype[];
   sessions: TestSession[];
   matches: Match[];
+  metrics: CustomMetric[];
+}
+
+// Maps a free-text reason to an analytical category for demo realism.
+function categoryForReason(reason: string): ReasonCategory {
+  if (/brick|mulligan|prized/i.test(reason)) return 'variance';
+  if (/Énergie|Supporter|Stadium|switch|recovery|gust|Boss/i.test(reason)) return 'resource';
+  if (/séquence|bench|target|effet|pilot/i.test(reason)) return 'pilot';
+  if (/lent|rapide/i.test(reason)) return 'tempo';
+  if (/match-up|défavorable/i.test(reason)) return 'matchup';
+  return 'build';
 }
 
 // Tiny deterministic PRNG so demo data looks the same each time.
@@ -237,6 +250,29 @@ function buildDemo(): DemoBundle {
   };
   const sessions = [sessionLadder, sessionTournament];
 
+  // Demo custom metrics: one global, one per deck.
+  const mkMetric = (
+    name: string,
+    type: CustomMetric['type'],
+    scope: { deckId?: string; deckVersionId?: string },
+  ): CustomMetric => ({
+    id: uid('metric'),
+    name,
+    type,
+    ...scope,
+    archived: false,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  const metricGlobal = mkMetric('Cible de setup atteinte ?', 'tristate', {});
+  const metricHydra = mkMetric('Meganium en jeu T2 ?', 'boolean', { deckId: hydrapple.id });
+  const metricDragapult = mkMetric('Dragapult attaque T3 ?', 'boolean', { deckId: dragapult.id });
+  const metrics = [metricGlobal, metricHydra, metricDragapult];
+  const deckMetric: Record<string, CustomMetric | undefined> = {
+    [hydrapple.id]: metricHydra,
+    [dragapult.id]: metricDragapult,
+  };
+
   // Per-version target win rate to make stats interesting but plausible.
   const profile: Record<string, { wr: number; session: string }> = {
     [hydraNoctowl.id]: { wr: 0.62, session: sessionLadder.id },
@@ -271,6 +307,12 @@ function buildDemo(): DemoBundle {
         result === 'Win' ? pick(WIN_REASONS) : pick(LOSS_REASONS);
       const format = rng() > 0.6 ? 'BO3' : 'BO1';
 
+      // Custom-metric values: success correlates with winning, for realism.
+      const metricValues: Record<string, boolean | string> = {};
+      metricValues[metricGlobal.id] = result === 'Win' ? (rng() > 0.25 ? 'yes' : 'partial') : pick(['partial', 'no', 'yes']);
+      const dm = deckMetric[deck.id];
+      if (dm) metricValues[dm.id] = result === 'Win' ? rng() > 0.25 : rng() > 0.7;
+
       matches.push({
         id: uid('match'),
         date,
@@ -294,7 +336,9 @@ function buildDemo(): DemoBundle {
         midgameSetup: pick(setup),
         gameplanExecuted: result === 'Win' ? 'yes' : pick(setup),
         primaryReason: reason,
-        missingResource: result === 'Loss' && rng() > 0.4 ? pick(['Energy', 'Boss / gust', 'Supporter', 'Switch']) : undefined,
+        reasonCategory: categoryForReason(reason),
+        metricValues,
+        missingResource: result === 'Loss' && rng() > 0.4 ? pick(['Énergie', 'Boss / gust', 'Supporter', 'Switch']) : undefined,
         usefulTechCard: rng() > 0.7 ? pick(['Noctowl', 'Briar', 'Unfair Stamp', 'Counter Catcher']) : undefined,
         keyCard: rng() > 0.6 ? pick(['Hydrapple ex', 'Boss\'s Orders', 'Iono', 'Mega Lucario ex']) : undefined,
         prizeTradeIssue: result === 'Loss' && rng() > 0.6,
@@ -305,10 +349,10 @@ function buildDemo(): DemoBundle {
         notes:
           rng() > 0.8
             ? pick([
-                'Close game, came down to last prize.',
-                'Opponent bricked early.',
-                'Needed one more Energy on the key turn.',
-                'Good test of the tech line.',
+                'Game serrée, jouée au dernier prize.',
+                'L’adversaire a brické tôt.',
+                'Il manquait une Énergie au tour clé.',
+                'Bon test de la ligne tech.',
               ])
             : '',
         createdAt: ts,
@@ -317,7 +361,7 @@ function buildDemo(): DemoBundle {
     }
   }
 
-  return { decks, versions, archetypes, sessions, matches };
+  return { decks, versions, archetypes, sessions, matches, metrics };
 }
 
 /** Insert demo data. Returns counts. Does NOT clear existing data. */
@@ -325,13 +369,14 @@ export async function loadDemoData(): Promise<{ matches: number; decks: number }
   const demo = buildDemo();
   await db.transaction(
     'rw',
-    [db.decks, db.deckVersions, db.matches, db.archetypes, db.sessions],
+    [db.decks, db.deckVersions, db.matches, db.archetypes, db.sessions, db.customMetrics],
     async () => {
       await db.decks.bulkPut(demo.decks);
       await db.deckVersions.bulkPut(demo.versions);
       await db.archetypes.bulkPut(demo.archetypes);
       await db.sessions.bulkPut(demo.sessions);
       await db.matches.bulkPut(demo.matches);
+      await db.customMetrics.bulkPut(demo.metrics);
     },
   );
   return { matches: demo.matches.length, decks: demo.decks.length };

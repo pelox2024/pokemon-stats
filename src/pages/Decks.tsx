@@ -1,16 +1,17 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useApp } from '../store/AppContext';
-import { PageHeader, EmptyState, Tag } from '../components/ui';
+import { PageHeader, EmptyState, Tag, WinRateBar } from '../components/ui';
 import { Modal } from '../components/Modal';
 import { TagInput } from '../components/inputs';
 import { DECK_STYLE_TAGS } from '../lib/constants';
 import { createDeck, updateDeck, deleteDeck } from '../db/repository';
 import { tally } from '../lib/stats';
-import { pct } from '../lib/utils';
+import { t } from '../i18n/fr';
 import type { Deck } from '../types';
 
 export function Decks() {
+  const navigate = useNavigate();
   const { decks, versions, matches } = useApp();
   const [editing, setEditing] = useState<Deck | 'new' | null>(null);
   const [showArchived, setShowArchived] = useState(false);
@@ -20,11 +21,11 @@ export function Decks() {
   return (
     <>
       <PageHeader
-        title="Decks"
-        subtitle="An archetype you play. Each deck holds one or more versions."
+        title={t.nav.decks}
+        subtitle="Un archétype que vous jouez. Chaque deck contient une ou plusieurs versions."
         actions={
           <button className="btn primary" onClick={() => setEditing('new')}>
-            + New Deck
+            ＋ Nouveau deck
           </button>
         }
       />
@@ -32,61 +33,54 @@ export function Decks() {
       <div className="row" style={{ marginBottom: 16 }}>
         <label className="checkbox-row">
           <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-          Show archived
+          {t.common.showArchived}
         </label>
       </div>
 
       {visible.length === 0 ? (
-        <EmptyState emoji="🃏" title="No decks yet">
-          Create your first deck (e.g. Hydrapple, Dragapult, Gardevoir) to start tracking.
+        <EmptyState emoji="🃏" title="Aucun deck">
+          Créez votre premier deck (Hydrapple, Dragapult, Gardevoir, votre brew local…) pour
+          commencer le suivi.
         </EmptyState>
       ) : (
         <div className="grid auto">
           {visible.map((d) => {
-            const deckMatches = matches.filter((m) => m.deckId === d.id);
-            const rec = tally(deckMatches);
+            const rec = tally(matches.filter((m) => m.deckId === d.id));
             const verCount = versions.filter((v) => v.deckId === d.id).length;
             return (
-              <div key={d.id} className="card">
+              <div key={d.id} className="card hover">
                 <div className="row" style={{ justifyContent: 'space-between' }}>
                   <h3 style={{ margin: 0 }}>{d.name}</h3>
-                  {d.archived && <Tag variant="warn">archived</Tag>}
+                  {d.archived && <Tag variant="warn">{t.common.archived}</Tag>}
                 </div>
                 {d.description && <p className="muted small" style={{ marginTop: 6 }}>{d.description}</p>}
                 {d.styleTags.length > 0 && (
-                  <div className="tag-list" style={{ margin: '8px 0' }}>
-                    {d.styleTags.map((t) => (
-                      <Tag key={t} variant="purple">
-                        {t}
-                      </Tag>
-                    ))}
+                  <div className="tag-list" style={{ margin: '10px 0' }}>
+                    {d.styleTags.map((tg) => (<Tag key={tg} variant="purple">{tg}</Tag>))}
                   </div>
                 )}
                 <div className="row small muted" style={{ marginTop: 6, gap: 16 }}>
                   <span>{verCount} version{verCount !== 1 ? 's' : ''}</span>
-                  <span>{rec.total} matches</span>
-                  <span>WR {pct(rec.winRate)}</span>
+                  <span>{rec.total} matchs</span>
+                </div>
+                <div style={{ marginTop: 8 }}>
+                  <WinRateBar rate={rec.winRate} />
                 </div>
                 <div className="btn-row" style={{ marginTop: 14 }}>
-                  <button className="btn sm" onClick={() => setEditing(d)}>
-                    Edit
+                  <button className="btn sm" onClick={() => setEditing(d)}>{t.common.edit}</button>
+                  <button className="btn sm ghost" onClick={() => navigate('/versions')}>Versions</button>
+                  <button className="btn sm ghost" onClick={() => void updateDeck(d.id, { archived: !d.archived })}>
+                    {d.archived ? t.common.unarchive : t.common.archive}
                   </button>
-                  <Link to="/versions" className="btn sm ghost">
-                    Versions
-                  </Link>
                   <button
                     className="btn sm danger"
                     onClick={() => {
-                      if (
-                        window.confirm(
-                          `Delete "${d.name}"? This also deletes its versions and ${rec.total} matches.`,
-                        )
-                      ) {
+                      if (window.confirm(`Supprimer définitivement « ${d.name} » ? Cela supprime aussi ses versions et ${rec.total} matchs. Préférez l’archivage.`)) {
                         void deleteDeck(d.id);
                       }
                     }}
                   >
-                    Delete
+                    {t.common.delete}
                   </button>
                 </div>
               </div>
@@ -105,55 +99,43 @@ function DeckModal({ deck, onClose }: { deck: Deck | null; onClose: () => void }
   const [description, setDescription] = useState(deck?.description ?? '');
   const [notes, setNotes] = useState(deck?.notes ?? '');
   const [styleTags, setStyleTags] = useState<string[]>(deck?.styleTags ?? []);
-  const [archived, setArchived] = useState(deck?.archived ?? false);
   const [error, setError] = useState('');
 
   async function save() {
-    if (!name.trim()) return setError('Name is required.');
-    if (deck) {
-      await updateDeck(deck.id, { name: name.trim(), description, notes, styleTags, archived });
-    } else {
-      await createDeck({ name: name.trim(), description, notes, styleTags, archived });
-    }
+    if (!name.trim()) return setError('Le nom est requis.');
+    if (deck) await updateDeck(deck.id, { name: name.trim(), description, notes, styleTags });
+    else await createDeck({ name: name.trim(), description, notes, styleTags, archived: false });
     onClose();
   }
 
   return (
     <Modal
-      title={deck ? 'Edit Deck' : 'New Deck'}
+      title={deck ? 'Modifier le deck' : 'Nouveau deck'}
       onClose={onClose}
       footer={
         <>
-          <button className="btn ghost" onClick={onClose}>
-            Cancel
-          </button>
-          <button className="btn primary" onClick={save}>
-            Save
-          </button>
+          <button className="btn ghost" onClick={onClose}>{t.common.cancel}</button>
+          <button className="btn primary" onClick={save}>{t.common.save}</button>
         </>
       }
     >
       {error && <div className="banner warn">{error}</div>}
       <div className="field">
-        <label>Name *</label>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Hydrapple ex" autoFocus />
+        <label>Nom *</label>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ex. Hydrapple ex" autoFocus />
       </div>
       <div className="field">
         <label>Description</label>
         <input value={description} onChange={(e) => setDescription(e.target.value)} />
       </div>
       <div className="field">
-        <label>Style tags</label>
+        <label>Styles de jeu</label>
         <TagInput tags={styleTags} onChange={setStyleTags} suggestions={DECK_STYLE_TAGS} placeholder="aggro, control…" />
       </div>
       <div className="field">
-        <label>General notes</label>
+        <label>Notes générales</label>
         <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
       </div>
-      <label className="checkbox-row">
-        <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} />
-        Archived
-      </label>
     </Modal>
   );
 }

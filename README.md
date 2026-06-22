@@ -4,6 +4,10 @@ A **local-first** web app to log, analyse and compare your Pokémon TCG practice
 matches. Built for competitive players who seriously test multiple decks,
 multiple versions of a deck, multiple match-ups and multiple formats.
 
+> 🇫🇷 **The interface is in French by default** (premium dark / glassmorphism
+> UI). Labels live in `src/i18n/fr.ts` so an English locale can be added later
+> without touching the components. The docs below stay in English for devs.
+
 > PokéSight is **deck-agnostic**. It works with any deck (Dragapult, Gardevoir,
 > Charizard, Mega Lucario, Hydrapple, rogue/local brews…), any version of a
 > deck and any meta. Hydrapple is only used as one of several demo examples.
@@ -44,6 +48,25 @@ right after you play it.
   order, session, result.
 - **Settings** — sample-size threshold, defaults, API toggle, and a
   confirmation-guarded **Delete all data**.
+
+### Beyond win/loss — understanding *why*
+
+- **Custom metrics** — define your own deck/version test milestones (e.g.
+  “Meganium en jeu T2 ?”) as yes/no, tri-state, number, single-choice or text.
+  They appear in Add Match for the relevant deck/version and feed the stats
+  (win rate when achieved vs missed).
+- **Result categories** — every match can be classified (variance / build /
+  pilot / match-up / tempo / resource / opponent outplay) to answer “change the
+  list or pilot better?”.
+- **BO3 game-by-game detail** — optionally record each game of a BO3.
+- **Match-up prep sheets** — game plan, threats, target priority, problem
+  cards, useful techs, common mistakes, recommended version.
+- **Active deck/version** — pre-selected when adding a match for a fast flow.
+- **French, premium UI** — glassmorphism design system, simplified 5-item nav,
+  mobile bottom-nav, guided onboarding, archive-first (no accidental deletes).
+
+See [`/docs`](./docs) for `PROJECT_CONTEXT`, `POKEMON_TCG_PRIMER`,
+`DATA_STRATEGY` and `ROADMAP`.
 
 All data is stored locally in your browser via **IndexedDB** (Dexie). No
 backend, no login, nothing leaves your device unless you export it.

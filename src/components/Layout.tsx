@@ -1,39 +1,59 @@
-import { useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
+import { t } from '../i18n/fr';
 
-const NAV: Array<{ to: string; label: string; icon: string }> = [
-  { to: '/', label: 'Dashboard', icon: '📊' },
-  { to: '/add', label: 'Add Match', icon: '➕' },
-  { to: '/history', label: 'History', icon: '🕑' },
-  { to: '/decks', label: 'Decks', icon: '🃏' },
-  { to: '/versions', label: 'Deck Versions', icon: '🧬' },
-  { to: '/matchups', label: 'Matchups', icon: '⚔️' },
-  { to: '/sessions', label: 'Test Sessions', icon: '🧪' },
-  { to: '/cards', label: 'Card Search', icon: '🔍' },
-  { to: '/insights', label: 'Insights', icon: '💡' },
-  { to: '/export', label: 'Export / Import', icon: '📦' },
-  { to: '/settings', label: 'Settings', icon: '⚙️' },
+// Primary navigation (max 5 entries) + grouped secondary links.
+const PRIMARY = [
+  { to: '/', label: t.nav.dashboard, icon: '◎', end: true },
+  { to: '/add', label: t.nav.add, icon: '＋' },
+  { to: '/decks', label: t.nav.decks, icon: '🃏' },
+  { to: '/matchups', label: t.nav.matchups, icon: '⚔' },
+  { to: '/insights', label: t.nav.analysis, icon: '✦' },
+];
+
+const SECONDARY = [
+  { to: '/versions', label: t.nav.versions, icon: '🧬' },
+  { to: '/sessions', label: t.nav.sessions, icon: '🧪' },
+  { to: '/history', label: t.nav.history, icon: '🕑' },
+  { to: '/cards', label: t.nav.cards, icon: '🔍' },
+  { to: '/metrics', label: t.nav.metrics, icon: '📏' },
+];
+
+const BOTTOM = [
+  { to: '/', label: t.nav.dashboard, icon: '◎', end: true },
+  { to: '/decks', label: t.nav.decks, icon: '🃏' },
+  { to: '/add', label: t.nav.add, icon: '＋', fab: true },
+  { to: '/matchups', label: t.nav.matchups, icon: '⚔' },
+  { to: '/insights', label: t.nav.analysis, icon: '✦' },
 ];
 
 export function Layout() {
-  const [open, setOpen] = useState(false);
-
   return (
     <div className="app-shell">
-      <aside className={`sidebar ${open ? 'open' : ''}`}>
+      <aside className="sidebar">
         <div className="sidebar-brand">
           <img src="/favicon.svg" className="logo" alt="" />
-          <div>PokéSight</div>
+          <span className="name">PokéSight</span>
         </div>
-        <div style={{ padding: '0 18px 8px' }} className="faint small">
-          Pokémon TCG Training Tracker
-        </div>
-        <nav className="nav" onClick={() => setOpen(false)}>
-          {NAV.map((item) => (
+        <div className="brand-sub">{t.appTagline}</div>
+
+        <nav className="nav">
+          {PRIMARY.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
-              end={item.to === '/'}
+              end={item.end}
+              className={({ isActive }) => (isActive ? 'active' : '')}
+            >
+              <span className="nav-icon">{item.icon}</span>
+              {item.label}
+            </NavLink>
+          ))}
+
+          <div className="nav-label">Outils</div>
+          {SECONDARY.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
               className={({ isActive }) => (isActive ? 'active' : '')}
             >
               <span className="nav-icon">{item.icon}</span>
@@ -41,30 +61,47 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
+
         <div className="sidebar-footer">
-          Local-first · data stays on this device.
+          <NavLink to="/settings" className={({ isActive }) => (isActive ? 'active' : '')}>
+            <span className="nav-icon">⚙</span>
+            {t.nav.settings}
+          </NavLink>
         </div>
       </aside>
 
-      <div
-        className={`mobile-overlay ${open ? 'open' : ''}`}
-        onClick={() => setOpen(false)}
-      />
-
       <div className="main">
         <div className="topbar">
-          <button className="menu-toggle" onClick={() => setOpen((o) => !o)} aria-label="Menu">
-            ☰
-          </button>
-          <strong>PokéSight</strong>
-          <NavLink to="/add" className="btn primary sm">
-            + Match
+          <div className="brand-row">
+            <img src="/favicon.svg" alt="" />
+            PokéSight
+          </div>
+          <NavLink to="/settings" className="btn ghost sm" aria-label={t.nav.settings}>
+            ⚙
           </NavLink>
         </div>
+
         <div className="content">
           <Outlet />
         </div>
       </div>
+
+      {/* Mobile bottom navigation */}
+      <nav className="bottom-nav">
+        {BOTTOM.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            className={({ isActive }) =>
+              `${isActive ? 'active' : ''} ${item.fab ? 'add-fab' : ''}`
+            }
+          >
+            <span className="nav-icon">{item.icon}</span>
+            {!item.fab && item.label}
+          </NavLink>
+        ))}
+      </nav>
     </div>
   );
 }

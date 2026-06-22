@@ -16,6 +16,58 @@ export type MatchResult = 'Win' | 'Loss' | 'Tie';
 
 export type TriState = 'yes' | 'partial' | 'no' | 'unknown';
 
+/**
+ * Analytical classification of *why* a game went the way it did. Lets the app
+ * answer "should I change my list or pilot better?" rather than just count W/L.
+ */
+export type ReasonCategory =
+  | 'variance'
+  | 'build'
+  | 'pilot'
+  | 'matchup'
+  | 'tempo'
+  | 'resource'
+  | 'opponent-outplay';
+
+/** Custom, deck-specific test milestone definition. */
+export type MetricType = 'boolean' | 'tristate' | 'number' | 'text' | 'select';
+
+export type MetricValue = boolean | string | number | null;
+
+export interface CustomMetric {
+  id: string;
+  name: string;
+  description?: string;
+  type: MetricType;
+  /** Choices when type === 'select'. */
+  options?: string[];
+  /** Scope: global (both undefined), per-deck, or per-version. */
+  deckId?: string;
+  deckVersionId?: string;
+  archived: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** One game inside a BO3 match (optional granular detail). */
+export interface GameDetail {
+  id: string;
+  gameNumber: 1 | 2 | 3;
+  result: MatchResult;
+  wentFirst?: boolean | null;
+  earlySetup?: TriState;
+  primaryReason?: string;
+  notes?: string;
+}
+
+/** Final decision drawn from a test session. */
+export type SessionDecision =
+  | 'keep-version'
+  | 'cut-card'
+  | 'add-card'
+  | 'needs-more-testing'
+  | 'abandon-version';
+
 export interface Deck {
   id: string;
   name: string;
@@ -62,6 +114,16 @@ export interface OpponentArchetype {
   tags: string[];
   notes?: string;
   archived: boolean;
+  // --- Matchup preparation sheet (all optional) ---
+  gamePlan?: string;
+  threats?: string;
+  targetPriority?: string;
+  problemCards?: string;
+  usefulTechs?: string;
+  commonMistakes?: string;
+  tournamentNotes?: string;
+  /** Id of the deck version recommended into this matchup. */
+  recommendedVersionId?: string;
 }
 
 export interface TestSession {
@@ -72,6 +134,12 @@ export interface TestSession {
   objective?: string;
   notes?: string;
   deckIds: string[];
+  // --- Testing plan (all optional) ---
+  deckVersionIds?: string[];
+  targetMatchupIds?: string[];
+  plannedGames?: number;
+  conclusion?: string;
+  decision?: SessionDecision;
   createdAt: string;
   updatedAt: string;
 }
@@ -100,6 +168,12 @@ export interface Match {
   midgameSetup?: TriState;
   gameplanExecuted?: TriState;
   primaryReason: string;
+  /** Higher-level classification of the result driver (analytical). */
+  reasonCategory?: ReasonCategory;
+  /** Optional per-game breakdown for BO3 matches. */
+  games?: GameDetail[];
+  /** Values for custom metrics, keyed by CustomMetric id. */
+  metricValues?: Record<string, MetricValue>;
   missingResource?: string;
   deadCardInHand?: string;
   keyCard?: string;
@@ -134,11 +208,15 @@ export interface CardRecord {
 export interface AppSettings {
   id: string; // always "settings"
   theme: 'dark' | 'light';
+  language: 'fr' | 'en';
   apiProvider: 'none' | 'tcgdex' | 'scrydex';
   apiEnabled: boolean;
   defaultMode: GameMode;
   defaultFormat: MatchFormat;
   sampleSizeThreshold: number;
+  /** Active deck/version pre-selected when adding a match. */
+  activeDeckId?: string;
+  activeVersionId?: string;
 }
 
 /** Shape of the full JSON export/import payload. */
@@ -152,5 +230,6 @@ export interface ExportBundle {
   archetypes: OpponentArchetype[];
   sessions: TestSession[];
   cards: CardRecord[];
+  customMetrics?: CustomMetric[];
   settings?: AppSettings;
 }

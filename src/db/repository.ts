@@ -1,5 +1,6 @@
 import { db } from './db';
 import type {
+  CustomMetric,
   Deck,
   DeckVersion,
   Match,
@@ -122,8 +123,68 @@ export async function updateArchetype(
   await db.archetypes.put({ ...current, ...patch, id });
 }
 
-export async function deleteArchetype(id: string): Promise<void> {
-  await db.archetypes.delete(id);
+/**
+ * Delete an archetype, reassigning its matches rather than orphaning them.
+ * If `reassignToId` is omitted, matches are moved to an auto-created/found
+ * "Other" archetype so no match is ever left dangling.
+ */
+export async function deleteArchetype(
+  id: string,
+  reassignToId?: string,
+): Promise<void> {
+  await db.transaction('rw', [db.archetypes, db.matches], async () => {
+    const linked = await db.matches.where('opponentArchetypeId').equals(id).toArray();
+
+    let target = reassignToId;
+    if (linked.length > 0 && !target) {
+      const existingOther = await db.archetypes
+        .filter((a) => a.name.toLowerCase() === 'other')
+        .first();
+      if (existingOther && existingOther.id !== id) {
+        target = existingOther.id;
+      } else {
+        target = uid('arch');
+        await db.archetypes.put({
+          id: target,
+          name: 'Other',
+          tags: [],
+          notes: '',
+          archived: false,
+        });
+      }
+    }
+
+    if (target) {
+      const ts = nowIso();
+      for (const m of linked) {
+        await db.matches.put({ ...m, opponentArchetypeId: target, updatedAt: ts });
+      }
+    }
+    await db.archetypes.delete(id);
+  });
+}
+
+// --- Custom metrics -------------------------------------------------------
+export async function createCustomMetric(
+  data: Omit<CustomMetric, 'id' | 'createdAt' | 'updatedAt'>,
+): Promise<string> {
+  const id = uid('metric');
+  const ts = nowIso();
+  await db.customMetrics.put({ ...data, id, createdAt: ts, updatedAt: ts });
+  return id;
+}
+
+export async function updateCustomMetric(
+  id: string,
+  patch: Partial<CustomMetric>,
+): Promise<void> {
+  const current = await db.customMetrics.get(id);
+  if (!current) return;
+  await db.customMetrics.put({ ...current, ...patch, id, updatedAt: nowIso() });
+}
+
+export async function deleteCustomMetric(id: string): Promise<void> {
+  await db.customMetrics.delete(id);
 }
 
 // --- Sessions -------------------------------------------------------------

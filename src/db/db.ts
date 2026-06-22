@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type {
   AppSettings,
   CardRecord,
+  CustomMetric,
   Deck,
   DeckVersion,
   Match,
@@ -18,6 +19,7 @@ export const SETTINGS_ID = 'settings';
 export const DEFAULT_SETTINGS: AppSettings = {
   id: SETTINGS_ID,
   theme: 'dark',
+  language: 'fr',
   apiProvider: 'none',
   apiEnabled: false,
   defaultMode: 'PTCG Live',
@@ -32,6 +34,7 @@ export class PokeSightDB extends Dexie {
   archetypes!: Table<OpponentArchetype, string>;
   sessions!: Table<TestSession, string>;
   cards!: Table<CardRecord, string>;
+  customMetrics!: Table<CustomMetric, string>;
   settings!: Table<AppSettings, string>;
 
   constructor() {
@@ -44,6 +47,11 @@ export class PokeSightDB extends Dexie {
       sessions: 'id, name, dateStart, createdAt',
       cards: 'id, name, provider, providerId, setId',
       settings: 'id',
+    });
+    // v2 adds deck-specific custom metrics. Existing tables are unchanged, so
+    // prior data migrates automatically.
+    this.version(2).stores({
+      customMetrics: 'id, name, deckId, deckVersionId, archived, createdAt',
     });
   }
 }
@@ -67,7 +75,7 @@ export async function saveSettings(patch: Partial<AppSettings>): Promise<void> {
 export async function clearAllData(): Promise<void> {
   await db.transaction(
     'rw',
-    [db.decks, db.deckVersions, db.matches, db.archetypes, db.sessions, db.cards],
+    [db.decks, db.deckVersions, db.matches, db.archetypes, db.sessions, db.cards, db.customMetrics],
     async () => {
       await Promise.all([
         db.decks.clear(),
@@ -76,6 +84,7 @@ export async function clearAllData(): Promise<void> {
         db.archetypes.clear(),
         db.sessions.clear(),
         db.cards.clear(),
+        db.customMetrics.clear(),
       ]);
     },
   );
