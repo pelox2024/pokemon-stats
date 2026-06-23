@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 import {
   BarChart,
   Bar,
-  LineChart,
-  Line,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   Tooltip,
@@ -14,7 +14,7 @@ import {
 } from 'recharts';
 import { useApp } from '../store/AppContext';
 import { FilterBar } from '../components/FilterBar';
-import { WinRateBar, SampleWarning, RecordCell } from '../components/ui';
+import { SampleWarning } from '../components/ui';
 import {
   tally,
   winRateByDeck,
@@ -22,13 +22,14 @@ import {
   winRateByMatchup,
   winRateGoingFirst,
   winRateGoingSecond,
+  setupSuccessRate,
   topLossReasons,
   winRateTrend,
   type GroupedWinRecord,
 } from '../lib/stats';
+import { coachRead } from '../lib/coach';
 import { generateInsights, nextTestRecommendation } from '../lib/insights';
 import { pct } from '../lib/utils';
-import { t } from '../i18n/fr';
 import { Onboarding } from './Onboarding';
 
 export function Dashboard() {
@@ -52,7 +53,9 @@ export function Dashboard() {
   const byMatchup = useMemo(() => winRateByMatchup(m), [m]);
   const first = useMemo(() => winRateGoingFirst(m), [m]);
   const second = useMemo(() => winRateGoingSecond(m), [m]);
+  const setup = useMemo(() => setupSuccessRate(m), [m]);
   const trend = useMemo(() => winRateTrend(m), [m]);
+  const coach = useMemo(() => coachRead(m, { archetypeName, threshold }), [m, archetypeName, threshold]);
 
   const insights = useMemo(
     () => generateInsights({ matches: m, decks, versions, archetypes, threshold }).slice(0, 3),
@@ -66,61 +69,54 @@ export function Dashboard() {
   if (matches.length === 0) return <Onboarding />;
 
   const topDeck = byDeck[0];
-  const bestVersion = [...byVersion].filter((v) => !isNaN(v.winRate)).sort((a, b) => b.winRate - a.winRate)[0];
+  const bestVersion = [...byVersion]
+    .filter((v) => !isNaN(v.winRate))
+    .sort((a, b) => b.winRate - a.winRate)[0];
   const topMatchup = byMatchup[0];
   const topLoss = topLossReasons(m, 1)[0];
   const activeVersion = settings.activeVersionId
     ? versions.find((v) => v.id === settings.activeVersionId)
     : undefined;
 
+  const wrTone = isNaN(overall.winRate) ? 'flat' : overall.winRate >= 0.5 ? 'good' : 'bad';
+
   return (
     <>
-      {/* Hero */}
-      <div className="hero">
-        <div className="hero-top">
-          <div>
-            <h1>{t.nav.dashboard}</h1>
-            <p className="lead">
-              Suivez vos performances, comparez vos versions et préparez vos tournois avec des
-              données concrètes.
+      {/* ---------------- Premium hero ---------------- */}
+      <header className="ps-hero">
+        <div className="hero-grid">
+          <div className="hero-copy">
+            <div className="status-pill">
+              <span className="dot" /> Local-first · 100 % hors-ligne
+            </div>
+            <h1 className="display">
+              Poké<b>Sight</b>
+            </h1>
+            <p className="slogan">Ne devinez plus. Analysez.</p>
+            <p className="lede">
+              Décortiquez vos match-ups, comparez vos versions et préparez vos tournois avec des
+              données chirurgicales — un match logué en 30 secondes, des réponses immédiates.
             </p>
-            <div className="hero-cta">
+            <div className="tag-row">
+              <span className="tag-chip">Tour 1 vs Tour 2</span>
+              <span className="tag-chip">Réussite du setup</span>
+              <span className="tag-chip">Lecture de match-up</span>
+              <span className="tag-chip">Prep tournoi</span>
+            </div>
+            <div className="hero-actions">
               <Link to="/add" className="btn primary lg">
-                ＋ {t.nav.add} un match
+                ＋ Logger un match
               </Link>
               <Link to="/versions" className="btn lg">
                 Créer une version
               </Link>
             </div>
           </div>
-          <div className="hero-wr">
-            <div className={`big ${isNaN(overall.winRate) ? 'flat' : ''}`}>
-              {isNaN(overall.winRate) ? '—' : pct(overall.winRate)}
-            </div>
-            <div className="faint small">winrate global</div>
-          </div>
+
+          <Gauge rate={overall.winRate} tone={wrTone} record={`${overall.wins}-${overall.losses}${overall.ties ? `-${overall.ties}` : ''}`} />
         </div>
-        <div className="hero-meta">
-          <div className="item">
-            <div className="k">Matchs</div>
-            <div className="v">{overall.total}</div>
-          </div>
-          <div className="item">
-            <div className="k">Deck le plus joué</div>
-            <div className="v">{topDeck ? deckName(topDeck.key) : '—'}</div>
-          </div>
-          <div className="item">
-            <div className="k">Meilleure version</div>
-            <div className="v">{bestVersion ? versionName(bestVersion.key) : '—'}</div>
-          </div>
-          {activeVersion && (
-            <div className="item">
-              <div className="k">Version active</div>
-              <div className="v">{activeVersion.name}</div>
-            </div>
-          )}
-        </div>
-      </div>
+        <div className="hero-divider" />
+      </header>
 
       <FilterBar />
 
@@ -131,47 +127,87 @@ export function Dashboard() {
         </div>
       ) : (
         <>
-          {/* KPI cards */}
-          <div className="grid cols-4">
-            <Kpi ico="🎯" label="Winrate global" value={pct(overall.winRate)} sub={<RecordCell r={overall} />} tone={overall.winRate >= 0.5 ? 'good' : 'bad'} />
-            <Kpi ico="🃏" label="Matchs joués" value={String(overall.total)} sub={`${decks.length} decks`} />
-            <Kpi ico="①" label="En commençant" value={pct(first.winRate)} sub={`${first.total} games`} />
-            <Kpi ico="②" label="En jouant second" value={pct(second.winRate)} sub={`${second.total} games`} />
+          {/* ---------------- Coach read ---------------- */}
+          <section className="coach">
+            <div className="coach-head">
+              <span className="ico">🧭</span>
+              <span className="ttl">Lecture de la session</span>
+              <span className="coach-confidence">confiance · {coach.confidence}</span>
+            </div>
+            <p className="coach-copy">{coach.body}</p>
+          </section>
+
+          {/* ---------------- Pro KPI strip ---------------- */}
+          <div className="pro-strip">
+            <ProCard
+              ico="🎯"
+              label="Winrate global"
+              value={pct(overall.winRate)}
+              sub={`${overall.wins}V · ${overall.losses}D${overall.ties ? ` · ${overall.ties}N` : ''}`}
+              tone={isNaN(overall.winRate) ? undefined : overall.winRate >= 0.5 ? 'good' : 'bad'}
+            />
+            <ProCard ico="🃏" label="Matchs joués" value={String(overall.total)} sub={`${decks.length} decks · ${versions.length} versions`} />
+            <ProCard
+              ico="①"
+              label="En commençant"
+              value={pct(first.winRate)}
+              sub={`${first.total} games`}
+              tone={isNaN(first.winRate) ? undefined : first.winRate >= 0.5 ? 'good' : 'bad'}
+            />
+            <ProCard
+              ico="②"
+              label="En jouant second"
+              value={pct(second.winRate)}
+              sub={`${second.total} games`}
+              tone={isNaN(second.winRate) ? undefined : second.winRate >= 0.5 ? 'good' : 'bad'}
+            />
+            <ProCard
+              ico="⚡"
+              label="Setup réussi"
+              value={isNaN(setup) ? '—' : pct(setup)}
+              sub="board posé tôt"
+              tone={isNaN(setup) ? undefined : setup >= 0.5 ? 'good' : 'warn'}
+            />
+            <ProCard small ico="⚠" label="Problème principal" value={topLoss ? topLoss.key : '—'} sub={topLoss ? `${topLoss.count} défaites` : 'aucune donnée'} tone={topLoss ? 'bad' : undefined} />
           </div>
 
-          <div className="grid cols-3" style={{ marginTop: 16 }}>
-            <Kpi ico="⚔" label="Match-up fréquent" value={topMatchup ? archetypeName(topMatchup.key) : '—'} sub={topMatchup ? `${topMatchup.total} matchs · ${pct(topMatchup.winRate)}` : ''} small />
-            <Kpi ico="🧬" label="Meilleure version" value={bestVersion ? versionName(bestVersion.key) : '—'} sub={bestVersion ? pct(bestVersion.winRate) : ''} small />
-            <Kpi ico="⚠" label="Problème principal" value={topLoss ? topLoss.key : '—'} sub={topLoss ? `${topLoss.count} défaites` : ''} small tone="bad" />
+          {/* ---------------- Trend ---------------- */}
+          <div className="section-head">
+            <span className="kicker">Évolution du winrate</span>
+            <span className="rule" />
           </div>
-
-          {/* Trend chart */}
-          <div className="card" style={{ marginTop: 24 }}>
-            <h3>Évolution du winrate</h3>
+          <div className="card">
             {trend.length < 2 ? (
               <p className="muted small">Pas encore assez de matchs pour tracer une tendance.</p>
             ) : (
-              <ResponsiveContainer width="100%" height={220}>
-                <LineChart data={trend.map((p) => ({ ...p, wr: isNaN(p.winRate) ? null : Math.round(p.winRate * 100) }))} margin={{ left: -16, right: 8, top: 8 }}>
+              <ResponsiveContainer width="100%" height={230}>
+                <AreaChart
+                  data={trend.map((p) => ({ ...p, wr: isNaN(p.winRate) ? null : Math.round(p.winRate * 100) }))}
+                  margin={{ left: -16, right: 8, top: 8 }}
+                >
+                  <defs>
+                    <linearGradient id="wrFill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.45} />
+                      <stop offset="100%" stopColor="#3b82f6" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
                   <CartesianGrid stroke="rgba(255,255,255,0.06)" />
                   <XAxis dataKey="label" tick={{ fill: '#6f7894', fontSize: 11 }} />
                   <YAxis domain={[0, 100]} tick={{ fill: '#6f7894', fontSize: 11 }} unit="%" />
-                  <Tooltip
-                    contentStyle={tooltipStyle}
-                    formatter={(v: number) => [`${v}%`, 'Winrate cumulé']}
-                  />
-                  <Line type="monotone" dataKey="wr" stroke="#6d8bff" strokeWidth={2.5} dot={false} connectNulls />
-                </LineChart>
+                  <Tooltip contentStyle={tooltipStyle} formatter={(v: number) => [`${v}%`, 'Winrate cumulé']} />
+                  <Area type="monotone" dataKey="wr" stroke="#6d8bff" strokeWidth={2.5} fill="url(#wrFill)" dot={false} connectNulls />
+                </AreaChart>
               </ResponsiveContainer>
             )}
           </div>
 
-          {/* À retenir */}
+          {/* ---------------- Insights ---------------- */}
           {insights.length > 0 && (
             <>
-              <div className="section-title">
-                <h2 style={{ margin: 0 }}>À retenir</h2>
-                <Link to="/insights" className="btn ghost sm">
+              <div className="section-head">
+                <span className="kicker">À retenir</span>
+                <span className="rule" />
+                <Link to="/insights" className="more">
                   Toutes les analyses →
                 </Link>
               </div>
@@ -191,29 +227,50 @@ export function Dashboard() {
             </>
           )}
 
-          {/* Prochain test recommandé */}
           {reco && (
-            <div className="card hover" style={{ marginTop: 20, borderLeft: '3px solid var(--accent)' }}>
+            <div className="card hover" style={{ marginTop: 16, borderLeft: '3px solid var(--theme-2)' }}>
               <div className="label faint" style={{ fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                🧭 Prochain test recommandé
+                🧪 Prochain test recommandé
               </div>
               <p style={{ margin: '8px 0 0', fontSize: '1rem' }}>{reco}</p>
             </div>
           )}
 
-          {/* Breakdown tables + charts */}
-          <div className="grid cols-2" style={{ marginTop: 24 }}>
-            <RankTable title="Winrate par deck" rows={byDeck} nameOf={deckName} threshold={threshold} />
-            <RankTable title="Winrate par version" rows={byVersion} nameOf={versionName} threshold={threshold} />
+          {/* ---------------- Rankings ---------------- */}
+          <div className="section-head">
+            <span className="kicker">Classements</span>
+            <span className="rule" />
+            <Link to="/decks" className="more">
+              Gérer les decks →
+            </Link>
+          </div>
+          <div className="grid cols-2">
+            <RankList title="Winrate par deck" rows={byDeck} nameOf={deckName} threshold={threshold} />
+            <RankList title="Winrate par version" rows={byVersion} nameOf={versionName} threshold={threshold} />
           </div>
 
-          <div className="card" style={{ marginTop: 24 }}>
-            <h3>Winrate par match-up</h3>
+          {/* ---------------- Match-ups ---------------- */}
+          <div className="section-head">
+            <span className="kicker">Winrate par match-up</span>
+            <span className="rule" />
+            <Link to="/matchups" className="more">
+              Fiches de prep →
+            </Link>
+          </div>
+          <div className="card">
             {byMatchup.length === 0 ? (
               <p className="muted">Aucune donnée de match-up.</p>
             ) : (
               <MatchupChart rows={byMatchup} nameOf={archetypeName} />
             )}
+          </div>
+
+          {/* Footer quick facts */}
+          <div className="pro-strip" style={{ marginTop: 22 }}>
+            <ProCard small ico="🃏" label="Deck le plus joué" value={topDeck ? deckName(topDeck.key) : '—'} sub={topDeck ? `${topDeck.total} matchs · ${pct(topDeck.winRate)}` : ''} />
+            <ProCard small ico="🧬" label="Meilleure version" value={bestVersion ? versionName(bestVersion.key) : '—'} sub={bestVersion ? pct(bestVersion.winRate) : ''} tone={bestVersion ? 'good' : undefined} />
+            <ProCard small ico="⚔" label="Match-up fréquent" value={topMatchup ? archetypeName(topMatchup.key) : '—'} sub={topMatchup ? `${topMatchup.total} matchs · ${pct(topMatchup.winRate)}` : ''} />
+            {activeVersion && <ProCard small ico="📌" label="Version active" value={activeVersion.name} sub="présélectionnée à la saisie" />}
           </div>
         </>
       )}
@@ -228,7 +285,49 @@ const tooltipStyle = {
   color: '#f3f6ff',
 };
 
-function Kpi({
+// ---------------------------------------------------------------------------
+// Circular win-rate gauge (SVG ring with energy-gradient stroke).
+// ---------------------------------------------------------------------------
+function Gauge({ rate, tone, record }: { rate: number; tone: string; record: string }) {
+  const R = 84;
+  const C = 2 * Math.PI * R;
+  const safe = isNaN(rate) ? 0 : Math.max(0, Math.min(1, rate));
+  const offset = C * (1 - safe);
+  return (
+    <div className="gauge" role="img" aria-label={`Winrate global ${isNaN(rate) ? 'indisponible' : pct(rate)}`}>
+      <svg viewBox="0 0 200 200">
+        <defs>
+          <linearGradient id="gaugeGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#f7c948" />
+            <stop offset="100%" stopColor="#3b82f6" />
+          </linearGradient>
+        </defs>
+        <circle cx="100" cy="100" r={R} fill="none" stroke="rgba(255,255,255,0.07)" strokeWidth="12" />
+        {!isNaN(rate) && (
+          <circle
+            cx="100"
+            cy="100"
+            r={R}
+            fill="none"
+            stroke="url(#gaugeGrad)"
+            strokeWidth="12"
+            strokeLinecap="round"
+            strokeDasharray={C}
+            strokeDashoffset={offset}
+            style={{ transition: 'stroke-dashoffset 800ms cubic-bezier(0.2,0.8,0.2,1)' }}
+          />
+        )}
+      </svg>
+      <div className="gauge-inner">
+        <div className={`gauge-num ${tone}`}>{isNaN(rate) ? '—' : pct(rate)}</div>
+        <div className="gauge-label">winrate</div>
+        <div className="gauge-sub">{record}</div>
+      </div>
+    </div>
+  );
+}
+
+function ProCard({
   ico,
   label,
   value,
@@ -240,22 +339,22 @@ function Kpi({
   label: string;
   value: React.ReactNode;
   sub?: React.ReactNode;
-  tone?: 'good' | 'bad';
+  tone?: 'good' | 'bad' | 'warn';
   small?: boolean;
 }) {
   return (
-    <div className="kpi">
-      <div className="label">
-        <span className="ico">{ico}</span>
+    <div className={`pro-card ${tone ?? ''}`}>
+      <div className="pc-label">
+        <span>{ico}</span>
         {label}
       </div>
-      <div className={`value ${small ? 'sm' : ''} ${tone ?? ''}`}>{value}</div>
-      {sub !== undefined && <div className="sub">{sub}</div>}
+      <div className={`pc-value ${small ? 'sm' : ''}`}>{value}</div>
+      {sub !== undefined && <div className="pc-sub">{sub}</div>}
     </div>
   );
 }
 
-function RankTable({
+function RankList({
   title,
   rows,
   nameOf,
@@ -266,37 +365,31 @@ function RankTable({
   nameOf: (id: string) => string;
   threshold: number;
 }) {
+  const ranked = rows.filter((r) => !isNaN(r.winRate)).slice(0, 6);
   return (
-    <div className="card pad-sm">
-      <h3 style={{ marginBottom: 10 }}>{title}</h3>
-      {rows.length === 0 ? (
+    <div className="card">
+      <h3 style={{ marginBottom: 14 }}>{title}</h3>
+      {ranked.length === 0 ? (
         <p className="muted small">Aucune donnée.</p>
       ) : (
-        <div className="table-wrap" style={{ border: 'none', background: 'transparent' }}>
-          <table>
-            <thead>
-              <tr>
-                <th>Nom</th>
-                <th className="num">Matchs</th>
-                <th>Winrate</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.key}>
-                  <td>
-                    {nameOf(r.key)} <SampleWarning sample={r.total} threshold={threshold} />
-                  </td>
-                  <td className="num">
-                    {r.total} <RecordCell r={r} />
-                  </td>
-                  <td>
-                    <WinRateBar rate={r.winRate} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="rank">
+          {ranked.map((r) => {
+            const good = r.winRate >= 0.5;
+            return (
+              <div key={r.key} className="rank-row">
+                <span className="rank-name">
+                  {nameOf(r.key)} <SampleWarning sample={r.total} threshold={threshold} />
+                </span>
+                <span className="rank-meta">
+                  {pct(r.winRate)} · {r.wins}-{r.losses}
+                  {r.ties ? `-${r.ties}` : ''}
+                </span>
+                <span className="rank-track">
+                  <span className={`rank-fill ${good ? 'good' : 'bad'}`} style={{ width: `${Math.max(4, r.winRate * 100)}%` }} />
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
